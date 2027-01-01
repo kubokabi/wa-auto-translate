@@ -1,5 +1,8 @@
 package com.watranslate.app.overlay
 
+import android.animation.AnimatorSet
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
@@ -56,13 +59,10 @@ class FloatingOverlayManager(
     private var showLangPicker = false
     private var currentState = OverlayUiState()
 
-    // Collapsed bar views
-    private lateinit var collapsedBar: LinearLayout
-    private lateinit var collapsedLangLabel: TextView
-    private lateinit var quickTypingBtn: LinearLayout
-    private lateinit var quickTypingFrom: TextView
-    private lateinit var quickTypingTo: TextView
-    private lateinit var quickUndoBtn: ImageView
+    // Collapsed single smart bullet views
+    private lateinit var smartBullet: ImageView
+    private var pulseAnimator: AnimatorSet? = null
+    private var isPulsing = false
 
     // Expanded card views
     private lateinit var expandedCard: LinearLayout
@@ -118,6 +118,7 @@ class FloatingOverlayManager(
             isExpanded = false
             isChatMode = false
             showLangPicker = false
+            stopBulletPulse()
             updateFocusableFlag(focusable = false)
             rootView?.visibility = View.GONE
         }
@@ -125,6 +126,7 @@ class FloatingOverlayManager(
 
     fun destroy() {
         mainHandler.post {
+            stopBulletPulse()
             if (isAttached && rootView != null) {
                 try {
                     windowManager.removeView(rootView)
@@ -184,69 +186,41 @@ class FloatingOverlayManager(
 
         val root = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
 
-        // ================= 1. COLLAPSED FLOATING BAR =================
-        collapsedBar = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        // ================= 1. SINGLE SMART FLOATING BULLET =================
+        smartBullet = ImageView(context).apply {
+            setImageResource(R.drawable.ic_translate)
+            setColorFilter(Color.parseColor("#00A884"))
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = circleBg(Color.parseColor("#111B21"), Color.parseColor("#00A884"), dp(2))
+            elevation = dp(8).toFloat()
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+            attachSmartBulletTouch(
+                view = this,
+                params = params,
+                onTap = {
+                    if (currentState.isTyping && !currentState.isTranslatingOutgoing) {
+                        // Active green pulse mode: 1 tap translates outgoing draft directly!
+                        onTranslateOutgoingClick()
+                    } else {
+                        isExpanded = true
+                        isChatMode = false
+                        stopBulletPulse()
+                        updateFocusableFlag(false)
+                        onOpenPanelClick()
+                        renderState()
+                    }
+                },
+                onLongPress = {
+                    // Long-press always opens the full card even while typing
+                    isExpanded = true
+                    isChatMode = false
+                    stopBulletPulse()
+                    updateFocusableFlag(false)
+                    onOpenPanelClick()
+                    renderState()
+                }
+            )
         }
-
-        val mainPill = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(9), dp(12), dp(9))
-            background = roundedBg(Color.parseColor("#111B21"), dp(24).toFloat(), Color.parseColor("#00A884"), dp(1))
-            elevation = dp(6).toFloat()
-            attachDragAndTap(this, params) {
-                isExpanded = true
-                isChatMode = false
-                updateFocusableFlag(false)
-                onOpenPanelClick()
-                renderState()
-            }
-        }
-        mainPill.addView(vectorIcon(R.drawable.ic_translate, 18, Color.parseColor("#00A884")))
-        collapsedLangLabel = TextView(context).apply {
-            setTextColor(Color.parseColor("#E9EDEF"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTypeface(null, Typeface.BOLD)
-            setPadding(dp(6), 0, 0, 0)
-        }
-        mainPill.addView(collapsedLangLabel)
-
-        quickTypingBtn = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(9), dp(12), dp(9))
-            background = roundedBg(Color.parseColor("#00A884"), dp(24).toFloat())
-            elevation = dp(6).toFloat()
-            visibility = View.GONE
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginStart = dp(6) }
-            setOnClickListener { onTranslateOutgoingClick() }
-        }
-        quickTypingBtn.addView(vectorIcon(R.drawable.ic_keyboard, 16, Color.WHITE))
-        quickTypingFrom = compactLabel(Color.WHITE, marginStartDp = 6)
-        quickTypingBtn.addView(quickTypingFrom)
-        quickTypingBtn.addView(vectorIcon(R.drawable.ic_arrow_forward, 13, Color.WHITE, marginH = 4))
-        quickTypingTo = compactLabel(Color.WHITE)
-        quickTypingBtn.addView(quickTypingTo)
-
-        quickUndoBtn = ImageView(context).apply {
-            setImageResource(R.drawable.ic_undo)
-            setColorFilter(Color.parseColor("#E9EDEF"))
-            setPadding(dp(9), dp(9), dp(9), dp(9))
-            background = roundedBg(Color.parseColor("#1F2C34"), dp(20).toFloat(), Color.parseColor("#2A3942"), dp(1))
-            elevation = dp(6).toFloat()
-            visibility = View.GONE
-            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginStart = dp(6) }
-            setOnClickListener { onUndoOutgoingClick() }
-        }
-
-        collapsedBar.addView(mainPill)
-        collapsedBar.addView(quickTypingBtn)
-        collapsedBar.addView(quickUndoBtn)
 
         // ================= 2. EXPANDED CLEAN CARD =================
         expandedCard = LinearLayout(context).apply {
@@ -486,7 +460,7 @@ class FloatingOverlayManager(
         expandedCard.addView(translateBody)
         expandedCard.addView(chatBody)
 
-        root.addView(collapsedBar)
+        root.addView(smartBullet)
         root.addView(expandedCard)
         rootView = root
     }
@@ -498,14 +472,31 @@ class FloatingOverlayManager(
         val outFromCode = SupportedLanguages.badge(state.outgoingSourceLang)
         val outToCode = SupportedLanguages.badge(state.outgoingTargetLang)
 
-        collapsedBar.visibility = if (isExpanded) View.GONE else View.VISIBLE
+        smartBullet.visibility = if (isExpanded) View.GONE else View.VISIBLE
         expandedCard.visibility = if (isExpanded) View.VISIBLE else View.GONE
 
-        collapsedLangLabel.text = peerCode
-        quickTypingBtn.visibility = if (!isExpanded && state.isTyping) View.VISIBLE else View.GONE
-        quickTypingFrom.text = outFromCode
-        quickTypingTo.text = outToCode
-        quickUndoBtn.visibility = if (!isExpanded && state.canUndoOutgoing) View.VISIBLE else View.GONE
+        // Update 1-bullet active visual state & pulse trigger
+        if (!isExpanded) {
+            when {
+                state.isTranslatingOutgoing -> {
+                    smartBullet.background = circleBg(Color.parseColor("#F59E0B"), Color.WHITE, dp(2))
+                    smartBullet.setColorFilter(Color.WHITE)
+                    startBulletPulse()
+                }
+                state.isTyping -> {
+                    smartBullet.background = circleBg(Color.parseColor("#00A884"), Color.WHITE, dp(2))
+                    smartBullet.setColorFilter(Color.WHITE)
+                    startBulletPulse()
+                }
+                else -> {
+                    smartBullet.background = circleBg(Color.parseColor("#111B21"), Color.parseColor("#00A884"), dp(2))
+                    smartBullet.setColorFilter(Color.parseColor("#00A884"))
+                    stopBulletPulse()
+                }
+            }
+        } else {
+            stopBulletPulse()
+        }
 
         // Header switch between Translate and AI Chat
         langSelectorPill.visibility = if (!isChatMode) View.VISIBLE else View.GONE
@@ -799,17 +790,53 @@ class FloatingOverlayManager(
             if (marginStartDp > 0) setPadding(dp(marginStartDp), 0, 0, 0)
         }
 
+    private fun startBulletPulse() {
+        if (isPulsing || !::smartBullet.isInitialized) return
+        isPulsing = true
+        val scaleX = ObjectAnimator.ofFloat(smartBullet, View.SCALE_X, 1f, 1.10f, 1f).apply {
+            repeatCount = ValueAnimator.INFINITE
+            duration = 950L
+        }
+        val scaleY = ObjectAnimator.ofFloat(smartBullet, View.SCALE_Y, 1f, 1.10f, 1f).apply {
+            repeatCount = ValueAnimator.INFINITE
+            duration = 950L
+        }
+        pulseAnimator = AnimatorSet().apply {
+            playTogether(scaleX, scaleY)
+            start()
+        }
+    }
+
+    private fun stopBulletPulse() {
+        if (!isPulsing) return
+        isPulsing = false
+        pulseAnimator?.cancel()
+        pulseAnimator = null
+        if (::smartBullet.isInitialized) {
+            smartBullet.scaleX = 1f
+            smartBullet.scaleY = 1f
+        }
+    }
+
     @SuppressLint("ClickableViewAccessibility")
-    private fun attachDragAndTap(
+    private fun attachSmartBulletTouch(
         view: View,
         params: WindowManager.LayoutParams,
-        onTap: () -> Unit
+        onTap: () -> Unit,
+        onLongPress: () -> Unit
     ) {
         var initialX = 0
         var initialY = 0
         var initialTouchX = 0f
         var initialTouchY = 0f
         var moved = false
+        var longPressed = false
+        val longPressRunnable = Runnable {
+            if (!moved) {
+                longPressed = true
+                onLongPress()
+            }
+        }
 
         view.setOnTouchListener { _, event ->
             when (event.action) {
@@ -819,12 +846,17 @@ class FloatingOverlayManager(
                     initialTouchX = event.rawX
                     initialTouchY = event.rawY
                     moved = false
+                    longPressed = false
+                    mainHandler.postDelayed(longPressRunnable, 420L)
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (event.rawX - initialTouchX).toInt()
                     val dy = (event.rawY - initialTouchY).toInt()
-                    if (abs(dx) > 8 || abs(dy) > 8) moved = true
+                    if (abs(dx) > 8 || abs(dy) > 8) {
+                        moved = true
+                        mainHandler.removeCallbacks(longPressRunnable)
+                    }
                     params.x = initialX + dx
                     params.y = initialY + dy
                     if (isAttached && rootView != null) {
@@ -832,14 +864,24 @@ class FloatingOverlayManager(
                     }
                     true
                 }
-                MotionEvent.ACTION_UP -> {
-                    if (!moved) onTap()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    mainHandler.removeCallbacks(longPressRunnable)
+                    if (event.action == MotionEvent.ACTION_UP && !moved && !longPressed) {
+                        onTap()
+                    }
                     true
                 }
                 else -> false
             }
         }
     }
+
+    private fun circleBg(fillColor: Int, strokeColor: Int, strokeWidthPx: Int): GradientDrawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(fillColor)
+            setStroke(strokeWidthPx, strokeColor)
+        }
 
     @SuppressLint("ClickableViewAccessibility")
     private fun attachDragOnly(view: View, params: WindowManager.LayoutParams) {

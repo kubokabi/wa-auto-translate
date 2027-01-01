@@ -256,7 +256,7 @@ fun MainScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primary
+                    containerColor = Color(0xFF075E54)
                 )
             )
         },
@@ -339,7 +339,7 @@ fun MainScreen(
                                     colors = CardDefaults.cardColors(
                                         containerColor = if (msg.isUser) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
                                     ),
-                                    border = if (msg.isUser) null else BorderStroke(1.dp, Color(0xFFE5EAE8)),
+                                    border = if (msg.isUser) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                     modifier = Modifier.fillMaxWidth(0.86f)
                                 ) {
                                     Column(modifier = Modifier.padding(12.dp)) {
@@ -436,7 +436,7 @@ fun MainScreen(
         ) {
             if (availableUpdate != null) {
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFFE0F2FE)),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -445,14 +445,14 @@ fun MainScreen(
                             Icon(
                                 imageVector = Icons.Rounded.SystemUpdate,
                                 contentDescription = null,
-                                tint = Color(0xFF0369A1),
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 text = "Update v${availableUpdate.versionName}",
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF0C4A6E),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 style = MaterialTheme.typography.titleSmall
                             )
                         }
@@ -465,8 +465,7 @@ fun MainScreen(
                         } else {
                             Button(
                                 onClick = { onInstallUpdate(availableUpdate) },
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7))
+                                modifier = Modifier.fillMaxWidth()
                             ) {
                                 Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
@@ -480,7 +479,7 @@ fun MainScreen(
             if (selectedTab == 0) {
                 if (settings.geminiApiKey.isBlank()) {
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF8E1)),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -493,7 +492,7 @@ fun MainScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.Key,
                                     contentDescription = null,
-                                    tint = Color(0xFFD97706),
+                                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(Modifier.width(8.dp))
@@ -501,7 +500,7 @@ fun MainScreen(
                                     text = "Isi API Key di Pengaturan",
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFF92400E)
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer
                                 )
                             }
                             OutlinedButton(onClick = { selectedTab = 2 }) {
@@ -518,7 +517,7 @@ fun MainScreen(
                         checked = settings.isEnabled && hasAccessibilityPermission,
                         onCheckedChange = onToggleEnabled
                     )
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = Color(0xFFEDF1EF))
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
                     SwitchRow(
                         icon = Icons.Rounded.Keyboard,
                         title = "Hanya saat mengetik",
@@ -534,7 +533,7 @@ fun MainScreen(
                         granted = hasOverlayPermission,
                         onClick = onOpenOverlaySettings
                     )
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = Color(0xFFEDF1EF))
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
                     PermissionItemRow(
                         icon = Icons.Rounded.AccessibilityNew,
                         title = "Aksesibilitas",
@@ -560,7 +559,7 @@ fun MainScreen(
                         value = SupportedLanguages.label(settings.nativeLanguage),
                         onClick = { langPickerMode = "native" }
                     )
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = Color(0xFFEDF1EF))
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
                     LanguageSelectorRow(
                         label = "Target Default",
                         value = SupportedLanguages.label(settings.defaultTargetLanguage),
@@ -734,7 +733,7 @@ private fun CleanCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, Color(0xFFE5EAE8)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
