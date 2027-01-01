@@ -17,6 +17,8 @@ import com.watranslate.app.data.UserSettings
 import com.watranslate.app.translation.SupportedLanguages
 import com.watranslate.app.ui.MainScreen
 import com.watranslate.app.ui.theme.WaTranslateTheme
+import com.watranslate.app.update.AppUpdater
+import com.watranslate.app.update.ReleaseInfo
 import com.watranslate.app.util.PermissionUtils
 import kotlinx.coroutines.launch
 
@@ -36,6 +38,10 @@ class MainActivity : ComponentActivity() {
                 var downloadingModels by remember { mutableStateOf<Set<String>>(emptySet()) }
                 var feedback by remember { mutableStateOf<String?>(null) }
 
+                var availableUpdate by remember { mutableStateOf<ReleaseInfo?>(null) }
+                var isCheckingUpdate by remember { mutableStateOf(false) }
+                var updateDownloadProgress by remember { mutableStateOf<Int?>(null) }
+
                 val lifecycleOwner = LocalLifecycleOwner.current
                 LaunchedEffect(lifecycleOwner) {
                     val observer = LifecycleEventObserver { _, event ->
@@ -50,8 +56,34 @@ class MainActivity : ComponentActivity() {
                     lifecycleOwner.lifecycle.addObserver(observer)
                 }
 
+                fun runUpdateCheck(silent: Boolean) {
+                    scope.launch {
+                        isCheckingUpdate = true
+                        val result = AppUpdater.checkForUpdate(BuildConfig.VERSION_NAME)
+                        isCheckingUpdate = false
+                        result.fold(
+                            onSuccess = { release ->
+                                availableUpdate = release
+                                if (!silent) {
+                                    feedback = if (release != null) {
+                                        "Update v${release.versionName} tersedia!"
+                                    } else {
+                                        "Aplikasi sudah versi terbaru (v${BuildConfig.VERSION_NAME})."
+                                    }
+                                }
+                            },
+                            onFailure = { err ->
+                                if (!silent) {
+                                    feedback = "Gagal cek update: ${err.localizedMessage}"
+                                }
+                            }
+                        )
+                    }
+                }
+
                 LaunchedEffect(Unit) {
                     downloadedModels = app.mlKitEngine.getDownloadedModelCodes()
+                    runUpdateCheck(silent = true)
                 }
 
                 fun triggerDownload(langCode: String) {
@@ -75,8 +107,37 @@ class MainActivity : ComponentActivity() {
                     downloadedModels = downloadedModels,
                     downloadingModels = downloadingModels,
                     feedbackMessage = feedback,
+                    currentVersion = BuildConfig.VERSION_NAME,
+                    availableUpdate = availableUpdate,
+                    isCheckingUpdate = isCheckingUpdate,
+                    updateDownloadProgress = updateDownloadProgress,
                     onToggleEnabled = { enabled ->
                         scope.launch { app.preferencesRepository.setEnabled(enabled) }
+                    },
+                    onCheckUpdate = { runUpdateCheck(silent = false) },
+                    onInstallUpdate = { release ->
+                        if (!AppUpdater.canInstallPackages(this)) {
+                            feedback = "Izinkan 'Install aplikasi tidak dikenal' dulu, lalu tap Update lagi."
+                            AppUpdater.openInstallUnknownAppsSettings(this)
+                            return@MainScreen
+                        }
+                        scope.launch {
+                            updateDownloadProgress = 0
+                            val result = AppUpdater.downloadApk(
+                                context = this@MainActivity,
+                                downloadUrl = release.downloadUrl,
+                                onProgress = { pct -> updateDownloadProgress = pct }
+                            )
+                            updateDownloadProgress = null
+                            result.fold(
+                                onSuccess = { apkFile ->
+                                    AppUpdater.launchApkInstaller(this@MainActivity, apkFile)
+                                },
+                                onFailure = { err ->
+                                    feedback = "Gagal mengunduh update: ${err.localizedMessage}"
+                                }
+                            )
+                        }
                     },
                     onOpenOverlaySettings = { PermissionUtils.openOverlaySettings(this) },
                     onOpenAccessibilitySettings = { PermissionUtils.openAccessibilitySettings(this) },

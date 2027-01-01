@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Button
@@ -34,6 +35,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -56,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import com.watranslate.app.data.UserSettings
 import com.watranslate.app.translation.EngineType
 import com.watranslate.app.translation.SupportedLanguages
+import com.watranslate.app.update.ReleaseInfo
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -66,7 +69,13 @@ fun MainScreen(
     downloadedModels: Set<String>,
     downloadingModels: Set<String>,
     feedbackMessage: String?,
+    currentVersion: String,
+    availableUpdate: ReleaseInfo?,
+    isCheckingUpdate: Boolean,
+    updateDownloadProgress: Int?,
     onToggleEnabled: (Boolean) -> Unit,
+    onCheckUpdate: () -> Unit,
+    onInstallUpdate: (ReleaseInfo) -> Unit,
     onOpenOverlaySettings: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     onOpenAppInfoSettings: () -> Unit,
@@ -134,6 +143,59 @@ fun MainScreen(
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium
                     )
+                }
+            }
+
+            // 0. Banner Update Tersedia (Auto-Update In-App tanpa Uninstall)
+            if (availableUpdate != null) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFE0F2FE)),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.SystemUpdate,
+                                contentDescription = null,
+                                tint = Color(0xFF0369A1)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Update Tersedia: v${availableUpdate.versionName}",
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF0C4A6E),
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = availableUpdate.changelog,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF075985)
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        if (updateDownloadProgress != null) {
+                            LinearProgressIndicator(
+                                progress = { updateDownloadProgress / 100f },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "Mengunduh update... $updateDownloadProgress%",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF0369A1)
+                            )
+                        } else {
+                            Button(
+                                onClick = { onInstallUpdate(availableUpdate) },
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7))
+                            ) {
+                                Text("Unduh & Update Sekarang (Tanpa Hapus Data)")
+                            }
+                        }
+                    }
                 }
             }
 
@@ -363,7 +425,37 @@ fun MainScreen(
                 }
             }
 
-            // 6. Info Keamanan & Anti-Banned
+            // 6. Pembaruan Aplikasi (Auto-Update)
+            SectionCard(title = "5. Versi & Update Aplikasi") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Versi Terpasang: v$currentVersion",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Update langsung menimpa versi lama tanpa uninstall & tanpa hilang data.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    if (isCheckingUpdate) {
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
+                    } else {
+                        OutlinedButton(onClick = onCheckUpdate) {
+                            Text("Cek Update")
+                        }
+                    }
+                }
+            }
+
+            // 7. Info Keamanan & Anti-Banned
             Card(
                 colors = CardDefaults.cardColors(containerColor = Color(0xFFEDF7F3)),
                 shape = RoundedCornerShape(16.dp)
