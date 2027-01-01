@@ -1,87 +1,48 @@
 package com.watranslate.app.translation
 
-import com.google.mlkit.nl.languageid.LanguageIdentification
-import com.google.mlkit.nl.languageid.LanguageIdentificationOptions
-import kotlinx.coroutines.tasks.await
-
-enum class EngineType {
-    ML_KIT,
-    GEMINI
-}
-
-interface TranslationEngine {
-    suspend fun translate(
-        text: String,
-        sourceLang: String,
-        targetLang: String,
-        onStatus: ((String) -> Unit)? = null
-    ): Result<String>
-}
-
-class LanguageDetector(confidenceThreshold: Float = 0.45f) {
-    private val identifier = LanguageIdentification.getClient(
-        LanguageIdentificationOptions.Builder()
-            .setConfidenceThreshold(confidenceThreshold)
-            .build()
-    )
-
-    /**
-     * Detects ISO-639-1 language code (e.g., "ar", "en", "id") completely offline.
-     * Returns null if undetermined or confidence is below threshold.
-     */
-    suspend fun detectLanguage(text: String): String? {
-        val clean = text.trim()
-        if (clean.length < 2) return null
-        return try {
-            val code = identifier.identifyLanguage(clean).await()
-            if (code == "und" || code.isBlank()) null else code.lowercase()
-        } catch (_: Exception) {
-            null
-        }
-    }
-}
-
 class TranslationCoordinator(
-    private val mlKitEngine: MlKitTranslationEngine,
     private val geminiEngine: GeminiTranslationEngine,
     private val cache: TranslationCache = TranslationCache()
 ) {
-    suspend fun translate(
+    suspend fun translateIncomingAuto(
+        text: String,
+        targetLang: String,
+        apiKey: String,
+        model: String
+    ): Result<AutoTranslatedResult> {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return Result.success(AutoTranslatedResult(targetLang, ""))
+
+        cache.get("auto", targetLang, trimmed)?.let { cached ->
+            val parts = cached.split("\u001E", limit = 2)
+            if (parts.size == 2) {
+                return Result.success(AutoTranslatedResult(parts[0], parts[1]))
+            }
+        }
+
+        val result = geminiEngine.translateAutoDetect(trimmed, targetLang, apiKey, model)
+        result.onSuccess { res ->
+            if (res.translatedText.isNotBlank()) {
+                cache.put("auto", targetLang, trimmed, "${res.detectedLang}\u001E${res.translatedText}")
+            }
+        }
+        return result
+    }
+
+    suspend fun translateOutgoing(
         text: String,
         sourceLang: String,
         targetLang: String,
-        engineType: EngineType,
-        geminiApiKey: String,
-        geminiModel: String = GeminiTranslationEngine.DEFAULT_MODEL,
-        onStatus: ((String) -> Unit)? = null
+        apiKey: String,
+        model: String
     ): Result<String> {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return Result.success("")
-        if (sourceLang.equals(targetLang, ignoreCase = true)) {
-            return Result.success(trimmed)
-        }
+        if (sourceLang.equals(targetLang, ignoreCase = true)) return Result.success(trimmed)
 
-        cache.get(sourceLang, targetLang, trimmed)?.let { cached ->
-            return Result.success(cached)
-        }
+        cache.get(sourceLang, targetLang, trimmed)?.let { return Result.success(it) }
 
-        val result = when {
-            engineType == EngineType.GEMINI && geminiApiKey.isNotBlank() -> {
-                geminiEngine.translateWithKey(
-                    text = trimmed,
-                    sourceLang = sourceLang,
-                    targetLang = targetLang,
-                    apiKey = geminiApiKey,
-                    model = geminiModel,
-                    onStatus = onStatus
-                ).recoverCatching {
-                    onStatus?.invoke("Fallback offline...")
-                    mlKitEngine.translate(trimmed, sourceLang, targetLang, onStatus).getOrThrow()
-                }
-            }
-            else -> mlKitEngine.translate(trimmed, sourceLang, targetLang, onStatus)
-        }
-
+        val result = geminiEngine.translateExplicit(trimmed, sourceLang, targetLang, apiKey, model)
         result.onSuccess { translated ->
             if (translated.isNotBlank()) {
                 cache.put(sourceLang, targetLang, trimmed, translated)
@@ -90,9 +51,9 @@ class TranslationCoordinator(
         return result
     }
 
-    fun getCached(sourceLang: String, targetLang: String, text: String): String? {
-        return cache.get(sourceLang, targetLang, text)
+    fun getCachedIncoming(targetLang: String, text: String): AutoTranslatedResult? {
+        val raw = cache.get("auto", targetLang, text) ?: return null
+        val parts = raw.split("\u001E", limit = 2)
+        return if (parts.size == 2) AutoTranslatedResult(parts[0], parts[1]) else null
     }
-
-    fun clearCache() = cache.clear()
 }

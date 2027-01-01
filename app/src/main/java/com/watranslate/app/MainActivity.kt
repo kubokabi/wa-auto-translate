@@ -3,6 +3,7 @@ package com.watranslate.app
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -14,7 +15,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.watranslate.app.data.UserSettings
-import com.watranslate.app.translation.SupportedLanguages
 import com.watranslate.app.ui.MainScreen
 import com.watranslate.app.ui.theme.WaTranslateTheme
 import com.watranslate.app.update.AppUpdater
@@ -31,17 +31,22 @@ class MainActivity : ComponentActivity() {
         setContent {
             WaTranslateTheme {
                 val scope = rememberCoroutineScope()
+                val snackbarHostState = remember { SnackbarHostState() }
                 val settings by app.preferencesRepository.settingsFlow.collectAsState(initial = UserSettings())
                 var hasOverlay by remember { mutableStateOf(PermissionUtils.hasOverlayPermission(this)) }
                 var hasAccessibility by remember { mutableStateOf(PermissionUtils.isAccessibilityServiceEnabled(this)) }
-                var downloadedModels by remember { mutableStateOf<Set<String>>(emptySet()) }
-                var downloadingModels by remember { mutableStateOf<Set<String>>(emptySet()) }
-                var feedback by remember { mutableStateOf<String?>(null) }
 
                 var availableUpdate by remember { mutableStateOf<ReleaseInfo?>(null) }
                 var isCheckingUpdate by remember { mutableStateOf(false) }
                 var updateDownloadProgress by remember { mutableStateOf<Int?>(null) }
                 var isTestingGemini by remember { mutableStateOf(false) }
+
+                fun showMessage(msg: String) {
+                    scope.launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        snackbarHostState.showSnackbar(msg)
+                    }
+                }
 
                 val lifecycleOwner = LocalLifecycleOwner.current
                 LaunchedEffect(lifecycleOwner) {
@@ -49,9 +54,6 @@ class MainActivity : ComponentActivity() {
                         if (event == Lifecycle.Event.ON_RESUME) {
                             hasOverlay = PermissionUtils.hasOverlayPermission(this@MainActivity)
                             hasAccessibility = PermissionUtils.isAccessibilityServiceEnabled(this@MainActivity)
-                            scope.launch {
-                                downloadedModels = app.mlKitEngine.getDownloadedModelCodes()
-                            }
                         }
                     }
                     lifecycleOwner.lifecycle.addObserver(observer)
@@ -66,16 +68,15 @@ class MainActivity : ComponentActivity() {
                             onSuccess = { release ->
                                 availableUpdate = release
                                 if (!silent) {
-                                    feedback = if (release != null) {
-                                        "Update v${release.versionName} tersedia"
-                                    } else {
-                                        "Sudah versi terbaru (v${BuildConfig.VERSION_NAME})"
-                                    }
+                                    showMessage(
+                                        if (release != null) "Update v${release.versionName} tersedia"
+                                        else "Sudah versi terbaru (v${BuildConfig.VERSION_NAME})"
+                                    )
                                 }
                             },
                             onFailure = { err ->
                                 if (!silent) {
-                                    feedback = "Gagal cek update: ${err.localizedMessage}"
+                                    showMessage("Gagal cek update: ${err.localizedMessage}")
                                 }
                             }
                         )
@@ -83,35 +84,19 @@ class MainActivity : ComponentActivity() {
                 }
 
                 LaunchedEffect(Unit) {
-                    downloadedModels = app.mlKitEngine.getDownloadedModelCodes()
                     runUpdateCheck(silent = true)
-                }
-
-                fun triggerDownload(langCode: String) {
-                    scope.launch {
-                        downloadingModels = downloadingModels + langCode
-                        val result = app.mlKitEngine.downloadModel(langCode)
-                        downloadingModels = downloadingModels - langCode
-                        downloadedModels = app.mlKitEngine.getDownloadedModelCodes()
-                        feedback = result.fold(
-                            onSuccess = { "Model ${SupportedLanguages.label(langCode)} siap" },
-                            onFailure = { "Gagal unduh: ${it.localizedMessage}" }
-                        )
-                    }
                 }
 
                 MainScreen(
                     settings = settings,
                     hasOverlayPermission = hasOverlay,
                     hasAccessibilityPermission = hasAccessibility,
-                    downloadedModels = downloadedModels,
-                    downloadingModels = downloadingModels,
-                    feedbackMessage = feedback,
                     currentVersion = BuildConfig.VERSION_NAME,
                     availableUpdate = availableUpdate,
                     isCheckingUpdate = isCheckingUpdate,
                     updateDownloadProgress = updateDownloadProgress,
                     isTestingGemini = isTestingGemini,
+                    snackbarHostState = snackbarHostState,
                     onToggleEnabled = { enabled ->
                         scope.launch { app.preferencesRepository.setEnabled(enabled) }
                     },
@@ -121,7 +106,7 @@ class MainActivity : ComponentActivity() {
                     onCheckUpdate = { runUpdateCheck(silent = false) },
                     onInstallUpdate = { release ->
                         if (!AppUpdater.canInstallPackages(this)) {
-                            feedback = "Izinkan install dari sumber ini, lalu tap Update lagi"
+                            showMessage("Izinkan install dari sumber ini, lalu tap Update lagi")
                             AppUpdater.openInstallUnknownAppsSettings(this)
                             return@MainScreen
                         }
@@ -138,7 +123,7 @@ class MainActivity : ComponentActivity() {
                                     AppUpdater.launchApkInstaller(this@MainActivity, apkFile)
                                 },
                                 onFailure = { err ->
-                                    feedback = "Gagal unduh update: ${err.localizedMessage}"
+                                    showMessage("Gagal unduh update: ${err.localizedMessage}")
                                 }
                             )
                         }
@@ -152,38 +137,16 @@ class MainActivity : ComponentActivity() {
                     onSelectDefaultTargetLanguage = { code ->
                         scope.launch { app.preferencesRepository.setDefaultTargetLanguage(code) }
                     },
-                    onDownloadModel = { code -> triggerDownload(code) },
-                    onDeleteModel = { code ->
-                        scope.launch {
-                            app.mlKitEngine.deleteModel(code)
-                            downloadedModels = app.mlKitEngine.getDownloadedModelCodes()
-                            feedback = "Model ${SupportedLanguages.label(code)} dihapus"
-                        }
-                    },
-                    onDownloadStarterPack = {
-                        scope.launch {
-                            val targets = listOf("id", "ar").filter { it !in downloadedModels }
-                            downloadingModels = downloadingModels + targets
-                            var allOk = true
-                            for (code in targets) {
-                                val res = app.mlKitEngine.downloadModel(code)
-                                if (res.isFailure) allOk = false
-                                downloadingModels = downloadingModels - code
-                            }
-                            downloadedModels = app.mlKitEngine.getDownloadedModelCodes()
-                            feedback = if (allOk) "Indonesia + Arab siap offline" else "Sebagian model gagal diunduh"
-                        }
-                    },
-                    onSelectEngine = { engine ->
-                        scope.launch { app.preferencesRepository.setEngineType(engine) }
-                    },
                     onSelectGeminiModel = { model ->
-                        scope.launch { app.preferencesRepository.setGeminiModel(model) }
+                        scope.launch {
+                            app.preferencesRepository.setGeminiModel(model)
+                            showMessage("Model: $model")
+                        }
                     },
                     onSaveGeminiKey = { key ->
                         scope.launch {
                             app.preferencesRepository.setGeminiApiKey(key)
-                            feedback = "API Key tersimpan"
+                            showMessage("API Key tersimpan")
                         }
                     },
                     onTestGeminiKey = { key, model ->
@@ -191,9 +154,11 @@ class MainActivity : ComponentActivity() {
                             isTestingGemini = true
                             val res = app.geminiEngine.testConnection(key, model)
                             isTestingGemini = false
-                            feedback = res.fold(
-                                onSuccess = { "OK ($model): $it" },
-                                onFailure = { "Gagal: ${it.localizedMessage}" }
+                            showMessage(
+                                res.fold(
+                                    onSuccess = { "Berhasil: $it" },
+                                    onFailure = { "Gagal: ${it.localizedMessage}" }
+                                )
                             )
                         }
                     }

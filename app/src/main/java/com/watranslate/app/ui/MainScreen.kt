@@ -22,9 +22,9 @@ import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Layers
@@ -32,6 +32,9 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -45,17 +48,23 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,9 +72,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.watranslate.app.data.UserSettings
-import com.watranslate.app.translation.EngineType
 import com.watranslate.app.translation.GeminiTranslationEngine
 import com.watranslate.app.translation.SupportedLanguages
 import com.watranslate.app.update.ReleaseInfo
@@ -76,14 +85,12 @@ fun MainScreen(
     settings: UserSettings,
     hasOverlayPermission: Boolean,
     hasAccessibilityPermission: Boolean,
-    downloadedModels: Set<String>,
-    downloadingModels: Set<String>,
-    feedbackMessage: String?,
     currentVersion: String,
     availableUpdate: ReleaseInfo?,
     isCheckingUpdate: Boolean,
     updateDownloadProgress: Int?,
     isTestingGemini: Boolean,
+    snackbarHostState: SnackbarHostState,
     onToggleEnabled: (Boolean) -> Unit,
     onToggleOnlyWhenTyping: (Boolean) -> Unit,
     onCheckUpdate: () -> Unit,
@@ -93,17 +100,16 @@ fun MainScreen(
     onOpenAppInfoSettings: () -> Unit,
     onSelectNativeLanguage: (String) -> Unit,
     onSelectDefaultTargetLanguage: (String) -> Unit,
-    onDownloadModel: (String) -> Unit,
-    onDeleteModel: (String) -> Unit,
-    onDownloadStarterPack: () -> Unit,
-    onSelectEngine: (EngineType) -> Unit,
     onSelectGeminiModel: (String) -> Unit,
     onSaveGeminiKey: (String) -> Unit,
     onTestGeminiKey: (String, String) -> Unit
 ) {
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var apiKeyDraft by remember(settings.geminiApiKey) { mutableStateOf(settings.geminiApiKey) }
+    var showApiKey by remember { mutableStateOf(false) }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -146,6 +152,22 @@ fun MainScreen(
                     containerColor = MaterialTheme.colorScheme.primary
                 )
             )
+        },
+        bottomBar = {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                NavigationBarItem(
+                    selected = selectedTab == 0,
+                    onClick = { selectedTab = 0 },
+                    icon = { Icon(Icons.Rounded.Home, contentDescription = "Beranda") },
+                    label = { Text("Beranda") }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 1,
+                    onClick = { selectedTab = 1 },
+                    icon = { Icon(Icons.Rounded.Tune, contentDescription = "Pengaturan") },
+                    label = { Text("Pengaturan") }
+                )
+            }
         }
     ) { innerPadding ->
         Column(
@@ -157,23 +179,7 @@ fun MainScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (!feedbackMessage.isNullOrBlank()) {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFFE6F4EA)),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = feedbackMessage,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        color = Color(0xFF0F5132),
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
-
-            // Update Banner (In-App without uninstall)
+            // Update banner appears on either tab when available
             if (availableUpdate != null) {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = Color(0xFFE0F2FE)),
@@ -217,109 +223,126 @@ fun MainScreen(
                 }
             }
 
-            // 1. Kontrol Utama
-            CleanCard {
-                SwitchRow(
-                    icon = Icons.Rounded.Translate,
-                    title = "Layanan ATrans",
-                    checked = settings.isEnabled,
-                    onCheckedChange = onToggleEnabled
-                )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = Color(0xFFEDF1EF))
-                SwitchRow(
-                    icon = Icons.Rounded.Keyboard,
-                    title = "Hanya saat mengetik",
-                    checked = settings.showOnlyWhenTyping,
-                    onCheckedChange = onToggleOnlyWhenTyping
-                )
-            }
-
-            // 2. Izin Android
-            CleanCard(icon = Icons.Rounded.Layers, title = "Izin") {
-                PermissionItemRow(
-                    icon = Icons.Rounded.Layers,
-                    title = "Overlay",
-                    granted = hasOverlayPermission,
-                    onClick = onOpenOverlaySettings
-                )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = Color(0xFFEDF1EF))
-                PermissionItemRow(
-                    icon = Icons.Rounded.AccessibilityNew,
-                    title = "Aksesibilitas",
-                    granted = hasAccessibilityPermission,
-                    onClick = onOpenAccessibilitySettings
-                )
-                if (!hasAccessibilityPermission) {
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedButton(
-                        onClick = onOpenAppInfoSettings,
+            if (selectedTab == 0) {
+                // ================= TAB 1: BERANDA =================
+                if (settings.geminiApiKey.isBlank()) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF8E1)),
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Rounded.Info, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Info Aplikasi (Pengaturan Terbatas)")
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Key,
+                                    contentDescription = null,
+                                    tint = Color(0xFFD97706),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "Isi Gemini API Key dulu",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFF92400E)
+                                )
+                            }
+                            OutlinedButton(onClick = { selectedTab = 1 }) {
+                                Text("Atur")
+                            }
+                        }
                     }
                 }
-            }
 
-            // 3. Bahasa
-            CleanCard(icon = Icons.Rounded.Language, title = "Bahasa") {
-                Text(
-                    text = "Bahasa Saya",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(4.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("id", "en", "ms", "ar").forEach { code ->
-                        FilterChip(
-                            selected = settings.nativeLanguage == code,
-                            onClick = { onSelectNativeLanguage(code) },
-                            label = { Text(SupportedLanguages.label(code)) }
-                        )
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = "Target Default",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(4.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("ar", "en", "zh", "ja", "ko", "tr").forEach { code ->
-                        FilterChip(
-                            selected = settings.defaultTargetLanguage == code,
-                            onClick = { onSelectDefaultTargetLanguage(code) },
-                            label = { Text(SupportedLanguages.label(code)) }
-                        )
-                    }
-                }
-            }
-
-            // 4. Engine AI
-            CleanCard(icon = Icons.Rounded.AutoAwesome, title = "Engine") {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = settings.engineType == EngineType.ML_KIT,
-                        onClick = { onSelectEngine(EngineType.ML_KIT) },
-                        leadingIcon = {
-                            Icon(Icons.Rounded.CloudOff, contentDescription = null, modifier = Modifier.size(16.dp))
-                        },
-                        label = { Text("Offline") }
+                CleanCard {
+                    SwitchRow(
+                        icon = Icons.Rounded.Translate,
+                        title = "Layanan ATrans",
+                        checked = settings.isEnabled,
+                        onCheckedChange = onToggleEnabled
                     )
-                    FilterChip(
-                        selected = settings.engineType == EngineType.GEMINI,
-                        onClick = { onSelectEngine(EngineType.GEMINI) },
-                        leadingIcon = {
-                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-                        },
-                        label = { Text("Gemini AI") }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = Color(0xFFEDF1EF))
+                    SwitchRow(
+                        icon = Icons.Rounded.Keyboard,
+                        title = "Hanya saat mengetik",
+                        checked = settings.showOnlyWhenTyping,
+                        onCheckedChange = onToggleOnlyWhenTyping
                     )
                 }
 
-                if (settings.engineType == EngineType.GEMINI) {
+                CleanCard(icon = Icons.Rounded.Layers, title = "Izin") {
+                    PermissionItemRow(
+                        icon = Icons.Rounded.Layers,
+                        title = "Overlay",
+                        granted = hasOverlayPermission,
+                        onClick = onOpenOverlaySettings
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = Color(0xFFEDF1EF))
+                    PermissionItemRow(
+                        icon = Icons.Rounded.AccessibilityNew,
+                        title = "Aksesibilitas",
+                        granted = hasAccessibilityPermission,
+                        onClick = onOpenAccessibilitySettings
+                    )
+                    if (!hasAccessibilityPermission) {
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = onOpenAppInfoSettings,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Rounded.Info, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Info Aplikasi")
+                        }
+                    }
+                }
+
+                CleanCard(icon = Icons.Rounded.Language, title = "Bahasa") {
+                    Text(
+                        text = "Bahasa Saya",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("id", "en", "ms", "ar").forEach { code ->
+                            FilterChip(
+                                selected = settings.nativeLanguage == code,
+                                onClick = { onSelectNativeLanguage(code) },
+                                label = { Text(SupportedLanguages.label(code)) }
+                            )
+                        }
+                    }
                     Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Target Default",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("ar", "en", "zh", "ja", "ko", "tr").forEach { code ->
+                            FilterChip(
+                                selected = settings.defaultTargetLanguage == code,
+                                onClick = { onSelectDefaultTargetLanguage(code) },
+                                label = { Text(SupportedLanguages.label(code)) }
+                            )
+                        }
+                    }
+                }
+            } else {
+                // ================= TAB 2: PENGATURAN =================
+                CleanCard(icon = Icons.Rounded.AutoAwesome, title = "Gemini AI") {
+                    Text(
+                        text = "Model",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(4.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         GeminiTranslationEngine.PRESET_MODELS.forEach { model ->
                             FilterChip(
@@ -329,16 +352,24 @@ fun MainScreen(
                             )
                         }
                     }
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
                         value = apiKeyDraft,
                         onValueChange = { apiKeyDraft = it },
-                        label = { Text("API Key") },
-                        visualTransformation = PasswordVisualTransformation(),
+                        label = { Text("Gemini API Key") },
+                        visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { showApiKey = !showApiKey }) {
+                                Icon(
+                                    imageVector = if (showApiKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = null
+                                )
+                            }
+                        },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(10.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -358,6 +389,7 @@ fun MainScreen(
                         }
                         Button(
                             onClick = { onSaveGeminiKey(apiKeyDraft) },
+                            enabled = apiKeyDraft.isNotBlank(),
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -366,90 +398,28 @@ fun MainScreen(
                         }
                     }
                 }
-            }
 
-            // 5. Model Offline
-            CleanCard(icon = Icons.Rounded.CloudDownload, title = "Model Offline") {
-                val starterReady = "id" in downloadedModels && "ar" in downloadedModels
-                if (!starterReady) {
-                    Button(
-                        onClick = onDownloadStarterPack,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
-                    ) {
-                        Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Indonesia + Arab")
-                    }
-                    Spacer(Modifier.height(8.dp))
-                }
-
-                SupportedLanguages.all.take(8).forEachIndexed { idx, lang ->
-                    val isDownloaded = lang.code in downloadedModels
-                    val isDownloading = lang.code in downloadingModels
+                CleanCard(icon = Icons.Rounded.SystemUpdate, title = "Aplikasi") {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "${lang.nameId} (${lang.code.uppercase()})",
+                            text = "ATrans v$currentVersion",
                             style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.SemiBold
                         )
-                        when {
-                            isDownloading -> CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                            isDownloaded -> Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CheckCircle,
-                                    contentDescription = null,
-                                    tint = Color(0xFF15803D),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                IconButton(
-                                    onClick = { onDeleteModel(lang.code) },
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.DeleteOutline,
-                                        contentDescription = "Hapus",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                            else -> IconButton(
-                                onClick = { onDownloadModel(lang.code) },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CloudDownload,
-                                    contentDescription = "Unduh",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
+                        OutlinedButton(
+                            onClick = onCheckUpdate,
+                            enabled = !isCheckingUpdate
+                        ) {
+                            Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Cek Update")
                         }
                     }
-                    if (idx < 7) HorizontalDivider(color = Color(0xFFF1F5F3))
                 }
-            }
-
-            // Footer version
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 6.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "ATrans v$currentVersion",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         }
     }

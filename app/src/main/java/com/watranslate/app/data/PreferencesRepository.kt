@@ -7,7 +7,6 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import com.watranslate.app.translation.EngineType
 import com.watranslate.app.translation.GeminiTranslationEngine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -20,7 +19,6 @@ data class UserSettings(
     val showOnlyWhenTyping: Boolean = false,
     val nativeLanguage: String = "id",
     val defaultTargetLanguage: String = "ar",
-    val engineType: EngineType = EngineType.ML_KIT,
     val geminiApiKey: String = "",
     val geminiModel: String = GeminiTranslationEngine.DEFAULT_MODEL,
     val chatLanguageMap: Map<String, String> = emptyMap()
@@ -33,7 +31,6 @@ class PreferencesRepository(private val context: Context) {
         val SHOW_ONLY_WHEN_TYPING = booleanPreferencesKey("show_only_when_typing")
         val NATIVE_LANG = stringPreferencesKey("native_lang")
         val DEFAULT_TARGET_LANG = stringPreferencesKey("default_target_lang")
-        val ENGINE_TYPE = stringPreferencesKey("engine_type")
         val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
         val GEMINI_MODEL = stringPreferencesKey("gemini_model")
         val CHAT_LANG_MAP_JSON = stringPreferencesKey("chat_lang_map_json")
@@ -45,9 +42,6 @@ class PreferencesRepository(private val context: Context) {
             showOnlyWhenTyping = prefs[Keys.SHOW_ONLY_WHEN_TYPING] ?: false,
             nativeLanguage = prefs[Keys.NATIVE_LANG] ?: "id",
             defaultTargetLanguage = prefs[Keys.DEFAULT_TARGET_LANG] ?: "ar",
-            engineType = prefs[Keys.ENGINE_TYPE]?.let {
-                runCatching { EngineType.valueOf(it) }.getOrNull()
-            } ?: EngineType.ML_KIT,
             geminiApiKey = prefs[Keys.GEMINI_API_KEY] ?: "",
             geminiModel = prefs[Keys.GEMINI_MODEL]?.ifBlank { GeminiTranslationEngine.DEFAULT_MODEL }
                 ?: GeminiTranslationEngine.DEFAULT_MODEL,
@@ -71,16 +65,14 @@ class PreferencesRepository(private val context: Context) {
         context.dataStore.edit { it[Keys.DEFAULT_TARGET_LANG] = langCode }
     }
 
-    suspend fun setEngineType(engineType: EngineType) {
-        context.dataStore.edit { it[Keys.ENGINE_TYPE] = engineType.name }
-    }
-
     suspend fun setGeminiApiKey(apiKey: String) {
         context.dataStore.edit { it[Keys.GEMINI_API_KEY] = apiKey.trim() }
     }
 
     suspend fun setGeminiModel(model: String) {
-        context.dataStore.edit { it[Keys.GEMINI_MODEL] = model.trim().ifBlank { GeminiTranslationEngine.DEFAULT_MODEL } }
+        context.dataStore.edit {
+            it[Keys.GEMINI_MODEL] = model.trim().ifBlank { GeminiTranslationEngine.DEFAULT_MODEL }
+        }
     }
 
     suspend fun saveChatLanguageMap(map: Map<String, String>) {
