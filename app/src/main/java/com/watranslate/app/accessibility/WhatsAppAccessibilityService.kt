@@ -37,6 +37,7 @@ class WhatsAppAccessibilityService : AccessibilityService() {
     private var activePeerLang = "ar"
     private var isDirectionSwapped = false
     private var lastOriginalDraft: String? = null
+    private var lastSeenIncomingKey = ""
     private var isInWhatsApp = false
     private var uiCheckJob: Job? = null
 
@@ -143,6 +144,7 @@ class WhatsAppAccessibilityService : AccessibilityService() {
             if (parsed.chatTitle != currentChatTitle) {
                 currentChatTitle = parsed.chatTitle
                 lastOriginalDraft = null
+                lastSeenIncomingKey = ""
                 activePeerLang = app.chatLanguageMemory.getLanguage(
                     currentChatTitle,
                     currentSettings.defaultTargetLanguage
@@ -181,6 +183,18 @@ class WhatsAppAccessibilityService : AccessibilityService() {
                     canUndoOutgoing = lastOriginalDraft != null
                 )
             }
+
+            // Auto-detect ONLY when a genuinely NEW incoming message arrives (0% loop!)
+            val latestIncoming = parsed.incomingMessages.lastOrNull()
+            val incomingKey = if (latestIncoming != null) "$currentChatTitle|$latestIncoming" else ""
+            if (overlayManager.isPanelExpanded() &&
+                !overlayManager.isChatModeActive() &&
+                incomingKey.isNotEmpty() &&
+                incomingKey != lastSeenIncomingKey
+            ) {
+                lastSeenIncomingKey = incomingKey
+                applyIncomingMessages(parsed.incomingMessages)
+            }
         }
     }
 
@@ -188,9 +202,16 @@ class WhatsAppAccessibilityService : AccessibilityService() {
         val root = rootInActiveWindow ?: return
         val screenWidth = resources.displayMetrics.widthPixels
         val parsed = WhatsAppNodeParser.parseScreen(root, screenWidth)
+        val latestIncoming = parsed.incomingMessages.lastOrNull()
+        if (latestIncoming != null) {
+            lastSeenIncomingKey = "$currentChatTitle|$latestIncoming"
+        }
+        applyIncomingMessages(parsed.incomingMessages)
+    }
+
+    private fun applyIncomingMessages(allIncoming: List<String>) {
         val nativeLang = currentSettings.nativeLanguage
-        // Prioritize incoming messages from peer so sent messages don't clutter the card
-        val incoming = parsed.incomingMessages.takeLast(4)
+        val incoming = allIncoming.takeLast(4)
 
         val items = incoming.map { msg ->
             val cached = app.translationCoordinator.getCachedIncoming(nativeLang, msg)
@@ -214,7 +235,7 @@ class WhatsAppAccessibilityService : AccessibilityService() {
             )
         }
 
-        // Auto-detect & translate ONLY the latest incoming message once (zero loop!)
+        // Auto-detect & translate ONLY the latest new incoming message once (zero loop!)
         if (latest != null && latest.translatedText.isNullOrBlank()) {
             translateSelectedMessage(latest)
         }
