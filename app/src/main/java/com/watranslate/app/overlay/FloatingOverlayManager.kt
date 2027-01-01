@@ -325,14 +325,19 @@ class FloatingOverlayManager(
             setPadding(dp(10), dp(8), dp(10), dp(8))
         }
         val chipsRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        SupportedLanguages.all.take(12).forEach { lang ->
+        SupportedLanguages.all.forEach { lang ->
             val chip = TextView(context).apply {
                 text = lang.nameId
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTextColor(Color.parseColor("#E9EDEF"))
                 setTypeface(null, Typeface.BOLD)
                 setPadding(dp(10), dp(5), dp(10), dp(5))
-                background = roundedBg(Color.parseColor("#1F2C34"), dp(12).toFloat(), Color.parseColor("#2A3942"), dp(1))
+                background = roundedBg(
+                    Color.parseColor(if (lang.isRegional) "#15322C" else "#1F2C34"),
+                    dp(12).toFloat(),
+                    Color.parseColor(if (lang.isRegional) "#00A884" else "#2A3942"),
+                    dp(1)
+                )
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
@@ -488,10 +493,10 @@ class FloatingOverlayManager(
 
     private fun renderState() {
         val state = currentState
-        val nativeCode = state.nativeLang.uppercase()
-        val peerCode = state.activePeerLang.uppercase()
-        val outFromCode = state.outgoingSourceLang.uppercase()
-        val outToCode = state.outgoingTargetLang.uppercase()
+        val nativeCode = SupportedLanguages.badge(state.nativeLang)
+        val peerCode = SupportedLanguages.badge(state.activePeerLang)
+        val outFromCode = SupportedLanguages.badge(state.outgoingSourceLang)
+        val outToCode = SupportedLanguages.badge(state.outgoingTargetLang)
 
         collapsedBar.visibility = if (isExpanded) View.GONE else View.VISIBLE
         expandedCard.visibility = if (isExpanded) View.VISIBLE else View.GONE

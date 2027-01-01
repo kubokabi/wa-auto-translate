@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Translate
@@ -136,6 +138,21 @@ fun MainScreen(
     var apiKeyDraft by remember(settings.geminiApiKey) { mutableStateOf(settings.geminiApiKey) }
     var showApiKey by remember { mutableStateOf(false) }
     var chatDraft by remember { mutableStateOf("") }
+    // null = closed, "native" = pick user native lang, "target" = pick default peer target lang
+    var langPickerMode by remember { mutableStateOf<String?>(null) }
+
+    if (langPickerMode != null) {
+        val isNative = langPickerMode == "native"
+        LanguagePickerDialog(
+            title = if (isNative) "Pilih Bahasa Saya" else "Pilih Bahasa Target",
+            currentCode = if (isNative) settings.nativeLanguage else settings.defaultTargetLanguage,
+            onSelect = { code ->
+                if (isNative) onSelectNativeLanguage(code) else onSelectDefaultTargetLanguage(code)
+                langPickerMode = null
+            },
+            onDismiss = { langPickerMode = null }
+        )
+    }
 
     // Center dialog popup so top-right Update icon works visibly on EVERY tab & scroll position
     if (showUpdateDialog && availableUpdate != null) {
@@ -535,38 +552,18 @@ fun MainScreen(
                     }
                 }
 
-                CleanCard(icon = Icons.Rounded.Language, title = "Bahasa") {
-                    Text(
-                        text = "Bahasa Saya",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                CleanCard(icon = Icons.Rounded.Language, title = "Bahasa (Dunia & Daerah)") {
+                    LanguageSelectorRow(
+                        label = "Bahasa Saya",
+                        value = SupportedLanguages.label(settings.nativeLanguage),
+                        onClick = { langPickerMode = "native" }
                     )
-                    Spacer(Modifier.height(4.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("id", "en", "ms", "ar").forEach { code ->
-                            FilterChip(
-                                selected = settings.nativeLanguage == code,
-                                onClick = { onSelectNativeLanguage(code) },
-                                label = { Text(SupportedLanguages.label(code)) }
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "Target Default",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = Color(0xFFEDF1EF))
+                    LanguageSelectorRow(
+                        label = "Target Default",
+                        value = SupportedLanguages.label(settings.defaultTargetLanguage),
+                        onClick = { langPickerMode = "target" }
                     )
-                    Spacer(Modifier.height(4.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("ar", "en", "zh", "ja", "ko", "tr").forEach { code ->
-                            FilterChip(
-                                selected = settings.defaultTargetLanguage == code,
-                                onClick = { onSelectDefaultTargetLanguage(code) },
-                                label = { Text(SupportedLanguages.label(code)) }
-                            )
-                        }
-                    }
                 }
 
                 CleanCard(icon = Icons.Rounded.HelpOutline, title = "Cara Pakai") {
@@ -859,4 +856,129 @@ private fun GuideStepRow(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
+}
+
+@Composable
+private fun LanguageSelectorRow(
+    label: String,
+    value: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        OutlinedButton(onClick = onClick) {
+            Text("Ubah")
+            Spacer(Modifier.width(2.dp))
+            Icon(Icons.Rounded.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LanguagePickerDialog(
+    title: String,
+    currentCode: String,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    val q = query.trim().lowercase()
+    val filteredWorld = SupportedLanguages.world.filter {
+        q.isEmpty() || it.nameId.lowercase().contains(q) || it.code.lowercase().contains(q) || it.promptName.lowercase().contains(q)
+    }
+    val filteredRegional = SupportedLanguages.regional.filter {
+        q.isEmpty() || it.nameId.lowercase().contains(q) || it.code.lowercase().contains(q) || it.promptName.lowercase().contains(q)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(360.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Cari atau ketik bahasa apa saja...") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (q.length >= 2) {
+                    Button(
+                        onClick = { onSelect(query.trim()) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Pakai: \"${query.trim()}\"")
+                    }
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (filteredWorld.isNotEmpty()) {
+                        Text(
+                            text = "Bahasa Dunia",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            filteredWorld.forEach { lang ->
+                                FilterChip(
+                                    selected = currentCode.equals(lang.code, ignoreCase = true),
+                                    onClick = { onSelect(lang.code) },
+                                    label = { Text(lang.nameId) }
+                                )
+                            }
+                        }
+                    }
+                    if (filteredRegional.isNotEmpty()) {
+                        Text(
+                            text = "Bahasa Daerah Indonesia",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            filteredRegional.forEach { lang ->
+                                FilterChip(
+                                    selected = currentCode.equals(lang.code, ignoreCase = true),
+                                    onClick = { onSelect(lang.code) },
+                                    label = { Text(lang.nameId) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Tutup")
+            }
+        }
+    )
 }

@@ -127,23 +127,7 @@ class GeminiTranslationEngine {
         return text.any { ch -> ch in '\u0600'..'\u06FF' || ch in '\u0750'..'\u077F' }
     }
 
-    private fun englishLanguageName(code: String): String = when (code.lowercase()) {
-        "id" -> "Indonesian (Bahasa Indonesia)"
-        "ar" -> "Arabic"
-        "en" -> "English"
-        "zh" -> "Chinese"
-        "ja" -> "Japanese"
-        "ko" -> "Korean"
-        "tr" -> "Turkish"
-        "ms" -> "Malay"
-        "th" -> "Thai"
-        "vi" -> "Vietnamese"
-        "fr" -> "French"
-        "de" -> "German"
-        "es" -> "Spanish"
-        "ru" -> "Russian"
-        else -> SupportedLanguages.label(code)
-    }
+    private fun englishLanguageName(code: String): String = SupportedLanguages.promptName(code)
 
     suspend fun generateSmartReplies(
         incomingMessage: String,
@@ -436,8 +420,8 @@ class GeminiTranslationEngine {
             for (line in lines) {
                 val trimmed = line.trim()
                 if (!foundTextPrefix && trimmed.startsWith("LANG:", ignoreCase = true)) {
-                    val code = trimmed.substringAfter(":").trim().lowercase().take(2)
-                    if (code.length == 2 && code.all { it.isLetter() }) {
+                    val code = trimmed.substringAfter(":").trim().lowercase().take(12)
+                    if (code.length >= 2 && code.all { it.isLetter() || it == '-' }) {
                         detected = code
                     }
                 } else if (!foundTextPrefix && trimmed.startsWith("TEXT:", ignoreCase = true)) {
