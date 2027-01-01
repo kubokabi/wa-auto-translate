@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.watranslate.app.translation.EngineType
+import com.watranslate.app.translation.GeminiTranslationEngine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.json.JSONObject
@@ -16,10 +17,12 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 
 data class UserSettings(
     val isEnabled: Boolean = true,
+    val showOnlyWhenTyping: Boolean = false,
     val nativeLanguage: String = "id",
     val defaultTargetLanguage: String = "ar",
     val engineType: EngineType = EngineType.ML_KIT,
     val geminiApiKey: String = "",
+    val geminiModel: String = GeminiTranslationEngine.DEFAULT_MODEL,
     val chatLanguageMap: Map<String, String> = emptyMap()
 )
 
@@ -27,28 +30,37 @@ class PreferencesRepository(private val context: Context) {
 
     private object Keys {
         val IS_ENABLED = booleanPreferencesKey("is_enabled")
+        val SHOW_ONLY_WHEN_TYPING = booleanPreferencesKey("show_only_when_typing")
         val NATIVE_LANG = stringPreferencesKey("native_lang")
         val DEFAULT_TARGET_LANG = stringPreferencesKey("default_target_lang")
         val ENGINE_TYPE = stringPreferencesKey("engine_type")
         val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
+        val GEMINI_MODEL = stringPreferencesKey("gemini_model")
         val CHAT_LANG_MAP_JSON = stringPreferencesKey("chat_lang_map_json")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dataStore.data.map { prefs ->
         UserSettings(
             isEnabled = prefs[Keys.IS_ENABLED] ?: true,
+            showOnlyWhenTyping = prefs[Keys.SHOW_ONLY_WHEN_TYPING] ?: false,
             nativeLanguage = prefs[Keys.NATIVE_LANG] ?: "id",
             defaultTargetLanguage = prefs[Keys.DEFAULT_TARGET_LANG] ?: "ar",
             engineType = prefs[Keys.ENGINE_TYPE]?.let {
                 runCatching { EngineType.valueOf(it) }.getOrNull()
             } ?: EngineType.ML_KIT,
             geminiApiKey = prefs[Keys.GEMINI_API_KEY] ?: "",
+            geminiModel = prefs[Keys.GEMINI_MODEL]?.ifBlank { GeminiTranslationEngine.DEFAULT_MODEL }
+                ?: GeminiTranslationEngine.DEFAULT_MODEL,
             chatLanguageMap = decodeMap(prefs[Keys.CHAT_LANG_MAP_JSON])
         )
     }
 
     suspend fun setEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.IS_ENABLED] = enabled }
+    }
+
+    suspend fun setShowOnlyWhenTyping(onlyWhenTyping: Boolean) {
+        context.dataStore.edit { it[Keys.SHOW_ONLY_WHEN_TYPING] = onlyWhenTyping }
     }
 
     suspend fun setNativeLanguage(langCode: String) {
@@ -65,6 +77,10 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setGeminiApiKey(apiKey: String) {
         context.dataStore.edit { it[Keys.GEMINI_API_KEY] = apiKey.trim() }
+    }
+
+    suspend fun setGeminiModel(model: String) {
+        context.dataStore.edit { it[Keys.GEMINI_MODEL] = model.trim().ifBlank { GeminiTranslationEngine.DEFAULT_MODEL } }
     }
 
     suspend fun saveChatLanguageMap(map: Map<String, String>) {

@@ -15,22 +15,29 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
+import androidx.annotation.DrawableRes
+import com.watranslate.app.R
 import com.watranslate.app.translation.SupportedLanguages
 import kotlin.math.abs
 
 /**
- * Lightweight, crash-free WindowManager floating overlay rendered above WhatsApp.
- * Uses FLAG_NOT_FOCUSABLE so WhatsApp's keyboard & typing flow are never interrupted.
+ * Clean, dark WhatsApp-native floating overlay using 100% Material Vector Icons (zero Unicode symbols).
+ * - Starts collapsed as a compact floating icon pill so it never blocks chats.
+ * - Shows a 1-tap outgoing translate pill automatically while typing.
+ * - On tap, expands a clean message picker where user taps ONLY the specific message to translate.
  */
 class FloatingOverlayManager(
     private val context: Context,
+    private val onOpenPanelClick: () -> Unit,
+    private val onRefreshMessagesClick: () -> Unit,
+    private val onMessageSelected: (SelectableMessageItem) -> Unit,
     private val onTranslateOutgoingClick: () -> Unit,
     private val onUndoOutgoingClick: () -> Unit,
-    private val onTargetLangSelected: (String) -> Unit,
-    private val onToggleEnabledClick: () -> Unit,
-    private val onRefreshClick: () -> Unit
+    private val onTargetLangSelected: (String) -> Unit
 ) {
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -38,20 +45,31 @@ class FloatingOverlayManager(
     private var rootView: LinearLayout? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private var isAttached = false
-    private var isExpanded = true
+    private var isExpanded = false
     private var showLangPicker = false
     private var currentState = OverlayUiState()
 
-    // Cached UI references
-    private lateinit var collapsedPill: TextView
+    // Collapsed bar views
+    private lateinit var collapsedBar: LinearLayout
+    private lateinit var collapsedLangLabel: TextView
+    private lateinit var quickTypingBtn: LinearLayout
+    private lateinit var quickTypingFrom: TextView
+    private lateinit var quickTypingTo: TextView
+    private lateinit var quickUndoBtn: ImageView
+
+    // Expanded card views
     private lateinit var expandedCard: LinearLayout
-    private lateinit var langBadgeBtn: TextView
-    private lateinit var toggleBtn: TextView
+    private lateinit var headerPeerCode: TextView
+    private lateinit var headerNativeCode: TextView
     private lateinit var langPickerScroll: HorizontalScrollView
     private lateinit var statusView: TextView
     private lateinit var messagesContainer: LinearLayout
-    private lateinit var translateOutgoingBtn: TextView
-    private lateinit var undoBtn: TextView
+    private lateinit var outgoingBtn: LinearLayout
+    private lateinit var outgoingFrom: TextView
+    private lateinit var outgoingTo: TextView
+    private lateinit var outgoingUndoBtn: ImageView
+
+    fun isPanelExpanded(): Boolean = isExpanded
 
     fun show() {
         mainHandler.post {
@@ -73,6 +91,8 @@ class FloatingOverlayManager(
 
     fun hide() {
         mainHandler.post {
+            isExpanded = false
+            showLangPicker = false
             rootView?.visibility = View.GONE
         }
     }
@@ -111,7 +131,7 @@ class FloatingOverlayManager(
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = dp(12)
-            y = dp(96)
+            y = dp(112)
         }
         layoutParams = params
 
@@ -119,85 +139,136 @@ class FloatingOverlayManager(
             orientation = LinearLayout.VERTICAL
         }
 
-        // 1) Collapsed draggable pill
-        collapsedPill = TextView(context).apply {
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setTypeface(null, Typeface.BOLD)
-            setPadding(dp(14), dp(9), dp(14), dp(9))
-            background = roundedBg(Color.parseColor("#075E54"), dp(22).toFloat(), Color.parseColor("#25D366"), dp(1))
+        // ================= 1. COLLAPSED FLOATING BAR =================
+        collapsedBar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val mainPill = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+            background = roundedBg(Color.parseColor("#111B21"), dp(24).toFloat(), Color.parseColor("#00A884"), dp(1))
             elevation = dp(6).toFloat()
             attachDragAndTap(this, params) {
                 isExpanded = true
+                onOpenPanelClick()
                 renderState()
             }
         }
+        mainPill.addView(vectorIcon(R.drawable.ic_translate, 18, Color.parseColor("#00A884")))
+        collapsedLangLabel = TextView(context).apply {
+            setTextColor(Color.parseColor("#E9EDEF"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(6), 0, 0, 0)
+        }
+        mainPill.addView(collapsedLangLabel)
 
-        // 2) Expanded translation card
-        expandedCard = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            background = roundedBg(Color.parseColor("#F8FAF9"), dp(16).toFloat(), Color.parseColor("#D1E7DD"), dp(1))
-            elevation = dp(8).toFloat()
-            layoutParams = LinearLayout.LayoutParams(dp(312), LinearLayout.LayoutParams.WRAP_CONTENT)
+        // Quick 1-tap outgoing translate pill (appears automatically when typing)
+        quickTypingBtn = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+            background = roundedBg(Color.parseColor("#00A884"), dp(24).toFloat())
+            elevation = dp(6).toFloat()
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(6) }
+            setOnClickListener { onTranslateOutgoingClick() }
+        }
+        quickTypingBtn.addView(vectorIcon(R.drawable.ic_keyboard, 16, Color.WHITE))
+        quickTypingFrom = compactLabel(Color.WHITE, marginStartDp = 6)
+        quickTypingBtn.addView(quickTypingFrom)
+        quickTypingBtn.addView(vectorIcon(R.drawable.ic_arrow_forward, 13, Color.WHITE, marginH = 4))
+        quickTypingTo = compactLabel(Color.WHITE)
+        quickTypingBtn.addView(quickTypingTo)
+
+        quickUndoBtn = ImageView(context).apply {
+            setImageResource(R.drawable.ic_undo)
+            setColorFilter(Color.parseColor("#E9EDEF"))
+            setPadding(dp(9), dp(9), dp(9), dp(9))
+            background = roundedBg(Color.parseColor("#1F2C34"), dp(20).toFloat(), Color.parseColor("#2A3942"), dp(1))
+            elevation = dp(6).toFloat()
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginStart = dp(6) }
+            setOnClickListener { onUndoOutgoingClick() }
         }
 
-        // Header bar (draggable)
+        collapsedBar.addView(mainPill)
+        collapsedBar.addView(quickTypingBtn)
+        collapsedBar.addView(quickUndoBtn)
+
+        // ================= 2. EXPANDED CLEAN CARD =================
+        expandedCard = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedBg(Color.parseColor("#111B21"), dp(16).toFloat(), Color.parseColor("#2A3942"), dp(1))
+            elevation = dp(10).toFloat()
+            layoutParams = LinearLayout.LayoutParams(dp(304), LinearLayout.LayoutParams.WRAP_CONTENT)
+        }
+
+        // Header (draggable)
         val header = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(8), dp(10), dp(8))
-            background = topRoundedBg(Color.parseColor("#075E54"), dp(16).toFloat())
+            setPadding(dp(12), dp(10), dp(8), dp(10))
+            background = topRoundedBg(Color.parseColor("#1F2C34"), dp(16).toFloat())
             attachDragOnly(this, params)
         }
 
-        langBadgeBtn = TextView(context).apply {
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setTypeface(null, Typeface.BOLD)
-            setPadding(dp(8), dp(4), dp(8), dp(4))
-            background = roundedBg(Color.parseColor("#128C7E"), dp(10).toFloat())
+        val langSelectorPill = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(5), dp(8), dp(5))
+            background = roundedBg(Color.parseColor("#2A3942"), dp(12).toFloat())
             setOnClickListener {
                 showLangPicker = !showLangPicker
                 renderState()
             }
         }
+        langSelectorPill.addView(vectorIcon(R.drawable.ic_translate, 15, Color.parseColor("#00A884")))
+        headerPeerCode = compactLabel(Color.parseColor("#E9EDEF"), marginStartDp = 6)
+        langSelectorPill.addView(headerPeerCode)
+        langSelectorPill.addView(vectorIcon(R.drawable.ic_swap_horiz, 14, Color.parseColor("#8696A0"), marginH = 4))
+        headerNativeCode = compactLabel(Color.parseColor("#E9EDEF"))
+        langSelectorPill.addView(headerNativeCode)
+        langSelectorPill.addView(vectorIcon(R.drawable.ic_expand_more, 16, Color.parseColor("#8696A0"), marginH = 2))
 
         val spacer = View(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
         }
 
-        val refreshBtn = headerIconButton("↻") { onRefreshClick() }
-        toggleBtn = headerIconButton("⏸") { onToggleEnabledClick() }
-        val minimizeBtn = headerIconButton("—") {
+        val refreshBtn = headerIcon(R.drawable.ic_refresh) { onRefreshMessagesClick() }
+        val closeBtn = headerIcon(R.drawable.ic_close) {
             isExpanded = false
             showLangPicker = false
             renderState()
         }
 
-        header.addView(langBadgeBtn)
+        header.addView(langSelectorPill)
         header.addView(spacer)
         header.addView(refreshBtn)
-        header.addView(toggleBtn)
-        header.addView(minimizeBtn)
+        header.addView(closeBtn)
 
-        // Inline quick target-language picker (horizontal scroll chips)
+        // Inline language chips
         langPickerScroll = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
             visibility = View.GONE
-            setBackgroundColor(Color.parseColor("#EDF7F3"))
-            setPadding(dp(8), dp(6), dp(8), dp(6))
+            setBackgroundColor(Color.parseColor("#0B141A"))
+            setPadding(dp(10), dp(8), dp(10), dp(8))
         }
-        val chipsRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-        }
-        SupportedLanguages.all.forEach { lang ->
+        val chipsRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        SupportedLanguages.all.take(12).forEach { lang ->
             val chip = TextView(context).apply {
-                text = "${lang.nameId} (${lang.code.uppercase()})"
+                text = lang.nameId
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                setTextColor(Color.parseColor("#075E54"))
+                setTextColor(Color.parseColor("#E9EDEF"))
                 setTypeface(null, Typeface.BOLD)
                 setPadding(dp(10), dp(5), dp(10), dp(5))
-                background = roundedBg(Color.WHITE, dp(12).toFloat(), Color.parseColor("#B7DFD1"), dp(1))
+                background = roundedBg(Color.parseColor("#1F2C34"), dp(12).toFloat(), Color.parseColor("#2A3942"), dp(1))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
@@ -212,65 +283,70 @@ class FloatingOverlayManager(
         }
         langPickerScroll.addView(chipsRow)
 
-        // Status banner
+        // Status line (only when needed)
         statusView = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setTextColor(Color.parseColor("#0F5132"))
-            setBackgroundColor(Color.parseColor("#E6F4EA"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(Color.parseColor("#00A884"))
+            setBackgroundColor(Color.parseColor("#0B141A"))
             setPadding(dp(12), dp(5), dp(12), dp(5))
             visibility = View.GONE
         }
 
-        // Translated messages container
+        // Scrollable selectable messages list (max height 240dp)
+        val scrollBox = ScrollView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
         messagesContainer = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(8), dp(12), dp(6))
+            setPadding(dp(10), dp(8), dp(10), dp(6))
         }
+        scrollBox.addView(messagesContainer)
 
-        // Bottom outgoing action bar
+        // Bottom outgoing action row
         val actionBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(10), dp(4), dp(10), dp(10))
         }
 
-        translateOutgoingBtn = TextView(context).apply {
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setTypeface(null, Typeface.BOLD)
+        outgoingBtn = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(dp(12), dp(9), dp(12), dp(9))
-            background = roundedBg(Color.parseColor("#128C7E"), dp(10).toFloat())
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = roundedBg(Color.parseColor("#00A884"), dp(10).toFloat())
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             setOnClickListener { onTranslateOutgoingClick() }
         }
+        outgoingBtn.addView(vectorIcon(R.drawable.ic_translate, 16, Color.WHITE))
+        outgoingFrom = compactLabel(Color.WHITE, marginStartDp = 8)
+        outgoingBtn.addView(outgoingFrom)
+        outgoingBtn.addView(vectorIcon(R.drawable.ic_arrow_forward, 14, Color.WHITE, marginH = 6))
+        outgoingTo = compactLabel(Color.WHITE)
+        outgoingBtn.addView(outgoingTo)
 
-        undoBtn = TextView(context).apply {
-            text = "Undo"
-            setTextColor(Color.parseColor("#075E54"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTypeface(null, Typeface.BOLD)
-            gravity = Gravity.CENTER
-            setPadding(dp(12), dp(9), dp(12), dp(9))
-            background = roundedBg(Color.WHITE, dp(10).toFloat(), Color.parseColor("#128C7E"), dp(1))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginStart = dp(6) }
+        outgoingUndoBtn = ImageView(context).apply {
+            setImageResource(R.drawable.ic_undo)
+            setColorFilter(Color.parseColor("#E9EDEF"))
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = roundedBg(Color.parseColor("#1F2C34"), dp(10).toFloat(), Color.parseColor("#2A3942"), dp(1))
             visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginStart = dp(8) }
             setOnClickListener { onUndoOutgoingClick() }
         }
 
-        actionBar.addView(translateOutgoingBtn)
-        actionBar.addView(undoBtn)
+        actionBar.addView(outgoingBtn)
+        actionBar.addView(outgoingUndoBtn)
 
         expandedCard.addView(header)
         expandedCard.addView(langPickerScroll)
         expandedCard.addView(statusView)
-        expandedCard.addView(messagesContainer)
+        expandedCard.addView(scrollBox)
         expandedCard.addView(actionBar)
 
-        root.addView(collapsedPill)
+        root.addView(collapsedBar)
         root.addView(expandedCard)
         rootView = root
     }
@@ -280,12 +356,17 @@ class FloatingOverlayManager(
         val nativeCode = state.nativeLang.uppercase()
         val peerCode = state.activePeerLang.uppercase()
 
-        collapsedPill.text = "🌐 $nativeCode ↔ $peerCode"
-        collapsedPill.visibility = if (isExpanded) View.GONE else View.VISIBLE
+        collapsedBar.visibility = if (isExpanded) View.GONE else View.VISIBLE
         expandedCard.visibility = if (isExpanded) View.VISIBLE else View.GONE
 
-        langBadgeBtn.text = "🌐 $peerCode ↔ $nativeCode ▾"
-        toggleBtn.text = if (state.isAutoTranslateEnabled) "⏸" else "▶"
+        collapsedLangLabel.text = peerCode
+        quickTypingBtn.visibility = if (!isExpanded && state.isTyping) View.VISIBLE else View.GONE
+        quickTypingFrom.text = nativeCode
+        quickTypingTo.text = peerCode
+        quickUndoBtn.visibility = if (!isExpanded && state.canUndoOutgoing) View.VISIBLE else View.GONE
+
+        headerPeerCode.text = peerCode
+        headerNativeCode.text = nativeCode
         langPickerScroll.visibility = if (showLangPicker && isExpanded) View.VISIBLE else View.GONE
 
         if (!state.statusMessage.isNullOrBlank()) {
@@ -295,79 +376,117 @@ class FloatingOverlayManager(
             statusView.visibility = View.GONE
         }
 
-        translateOutgoingBtn.text = if (state.isTranslatingOutgoing) {
-            "Menerjemahkan..."
-        } else {
-            "Terjemahkan Ketikan ($nativeCode → $peerCode)"
-        }
-        translateOutgoingBtn.isEnabled = !state.isTranslatingOutgoing
-        undoBtn.visibility = if (state.canUndoOutgoing) View.VISIBLE else View.GONE
+        outgoingFrom.text = if (state.isTranslatingOutgoing) "..." else nativeCode
+        outgoingTo.text = peerCode
+        outgoingBtn.isEnabled = !state.isTranslatingOutgoing
+        outgoingUndoBtn.visibility = if (state.canUndoOutgoing) View.VISIBLE else View.GONE
 
-        // Render incoming translated items
+        // Render selectable message rows (user taps ONLY the message they want translated)
         messagesContainer.removeAllViews()
-        if (state.items.isEmpty()) {
-            val emptyHint = TextView(context).apply {
-                text = if (state.isAutoTranslateEnabled) {
-                    "Menunggu pesan bahasa asing di chat ini..."
-                } else {
-                    "Auto-translate sedang dijeda. Tekan ▶ untuk melanjutkan."
-                }
+        if (state.messages.isEmpty()) {
+            val emptyView = TextView(context).apply {
+                text = "Ketuk muat ulang untuk melihat pesan"
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                setTextColor(Color.parseColor("#6B7280"))
-                setPadding(dp(2), dp(4), dp(2), dp(4))
+                setTextColor(Color.parseColor("#8696A0"))
+                gravity = Gravity.CENTER
+                setPadding(dp(8), dp(12), dp(8), dp(12))
             }
-            messagesContainer.addView(emptyHint)
+            messagesContainer.addView(emptyView)
         } else {
-            state.items.forEachIndexed { index, item ->
-                val itemBox = LinearLayout(context).apply {
+            state.messages.forEachIndexed { idx, item ->
+                val isTranslated = !item.translatedText.isNullOrBlank()
+                val row = LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
-                    setPadding(dp(8), dp(6), dp(8), dp(6))
-                    background = roundedBg(Color.WHITE, dp(10).toFloat(), Color.parseColor("#E5E7EB"), dp(1))
+                    setPadding(dp(10), dp(8), dp(10), dp(8))
+                    background = roundedBg(
+                        fillColor = Color.parseColor(if (isTranslated) "#1F2C34" else "#17232A"),
+                        radiusPx = dp(10).toFloat(),
+                        strokeColor = Color.parseColor(if (isTranslated) "#00A884" else "#2A3942"),
+                        strokeWidthPx = dp(1)
+                    )
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     ).apply {
-                        if (index > 0) topMargin = dp(6)
+                        if (idx > 0) topMargin = dp(6)
+                    }
+                    setOnClickListener {
+                        if (!item.isTranslating) {
+                            onMessageSelected(item)
+                        }
                     }
                 }
 
                 val origView = TextView(context).apply {
-                    text = "[${item.sourceLang.uppercase()}] ${item.originalText}"
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                    setTextColor(Color.parseColor("#6B7280"))
-                    textDirection = if (SupportedLanguages.isRtl(item.sourceLang)) {
-                        View.TEXT_DIRECTION_ANY_RTL
-                    } else {
-                        View.TEXT_DIRECTION_LTR
+                    text = item.snippet
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setTextColor(Color.parseColor(if (isTranslated) "#8696A0" else "#E9EDEF"))
+                    maxLines = 2
+                    textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+                }
+                row.addView(origView)
+
+                when {
+                    item.isTranslating -> {
+                        val loadingView = TextView(context).apply {
+                            text = "Menerjemahkan..."
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                            setTextColor(Color.parseColor("#00A884"))
+                            setPadding(0, dp(4), 0, 0)
+                        }
+                        row.addView(loadingView)
+                    }
+                    isTranslated -> {
+                        val transView = TextView(context).apply {
+                            text = item.translatedText
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                            setTextColor(Color.parseColor("#E9EDEF"))
+                            setTypeface(null, Typeface.BOLD)
+                            setPadding(0, dp(4), 0, 0)
+                        }
+                        row.addView(transView)
                     }
                 }
 
-                val transView = TextView(context).apply {
-                    text = item.translatedText
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                    setTextColor(Color.parseColor("#111827"))
-                    setTypeface(null, Typeface.BOLD)
-                    setPadding(0, dp(2), 0, 0)
-                }
-
-                itemBox.addView(origView)
-                itemBox.addView(transView)
-                messagesContainer.addView(itemBox)
+                messagesContainer.addView(row)
             }
         }
     }
 
-    private fun headerIconButton(symbol: String, onClick: () -> Unit): TextView {
-        return TextView(context).apply {
-            text = symbol
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setTypeface(null, Typeface.BOLD)
-            gravity = Gravity.CENTER
-            setPadding(dp(8), dp(4), dp(8), dp(4))
-            setOnClickListener { onClick() }
+    private fun vectorIcon(
+        @DrawableRes resId: Int,
+        sizeDp: Int,
+        tintColor: Int,
+        marginH: Int = 0
+    ): ImageView = ImageView(context).apply {
+        setImageResource(resId)
+        setColorFilter(tintColor)
+        layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)).apply {
+            if (marginH > 0) {
+                marginStart = dp(marginH)
+                marginEnd = dp(marginH)
+            }
         }
     }
+
+    private fun headerIcon(@DrawableRes resId: Int, onClick: () -> Unit): ImageView =
+        ImageView(context).apply {
+            setImageResource(resId)
+            setColorFilter(Color.parseColor("#AEBAC1"))
+            setPadding(dp(7), dp(7), dp(7), dp(7))
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
+            setOnClickListener { onClick() }
+        }
+
+    private fun compactLabel(color: Int, marginStartDp: Int = 0): TextView =
+        TextView(context).apply {
+            setTextColor(color)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTypeface(null, Typeface.BOLD)
+            if (marginStartDp > 0) {
+                setPadding(dp(marginStartDp), 0, 0, 0)
+            }
+        }
 
     @SuppressLint("ClickableViewAccessibility")
     private fun attachDragAndTap(

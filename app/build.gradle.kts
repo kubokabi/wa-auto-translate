@@ -18,6 +18,12 @@ android {
         versionName = "1.0.$ciRunNumber"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        ndk {
+            // Support modern 64-bit & 32-bit Android phones (including Samsung Galaxy A04),
+            // dropping x86/x86_64 emulator libs to cut APK size significantly.
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     signingConfigs {

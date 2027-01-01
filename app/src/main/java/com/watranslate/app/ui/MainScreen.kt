@@ -1,8 +1,8 @@
 package com.watranslate.app.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -18,13 +18,21 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material.icons.filled.Translate
-import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material.icons.rounded.AccessibilityNew
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -52,11 +60,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.watranslate.app.data.UserSettings
 import com.watranslate.app.translation.EngineType
+import com.watranslate.app.translation.GeminiTranslationEngine
 import com.watranslate.app.translation.SupportedLanguages
 import com.watranslate.app.update.ReleaseInfo
 
@@ -73,7 +83,9 @@ fun MainScreen(
     availableUpdate: ReleaseInfo?,
     isCheckingUpdate: Boolean,
     updateDownloadProgress: Int?,
+    isTestingGemini: Boolean,
     onToggleEnabled: (Boolean) -> Unit,
+    onToggleOnlyWhenTyping: (Boolean) -> Unit,
     onCheckUpdate: () -> Unit,
     onInstallUpdate: (ReleaseInfo) -> Unit,
     onOpenOverlaySettings: () -> Unit,
@@ -85,9 +97,10 @@ fun MainScreen(
     onDeleteModel: (String) -> Unit,
     onDownloadStarterPack: () -> Unit,
     onSelectEngine: (EngineType) -> Unit,
-    onSaveGeminiKey: (String) -> Unit
+    onSelectGeminiModel: (String) -> Unit,
+    onSaveGeminiKey: (String) -> Unit,
+    onTestGeminiKey: (String, String) -> Unit
 ) {
-    val allReady = hasOverlayPermission && hasAccessibilityPermission
     var apiKeyDraft by remember(settings.geminiApiKey) { mutableStateOf(settings.geminiApiKey) }
 
     Scaffold(
@@ -96,22 +109,35 @@ fun MainScreen(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            imageVector = Icons.Default.Translate,
+                            imageVector = Icons.Rounded.Translate,
                             contentDescription = null,
-                            tint = Color.White
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
                         )
                         Spacer(Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = "ATrans",
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                            Text(
-                                text = "Auto-Translate WhatsApp • Gratis & Privat",
-                                color = Color(0xFFD8F3DC),
-                                style = MaterialTheme.typography.labelSmall
+                        Text(
+                            text = "ATrans",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    }
+                },
+                actions = {
+                    if (isCheckingUpdate) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier
+                                .padding(end = 14.dp)
+                                .size(18.dp)
+                        )
+                    } else {
+                        IconButton(onClick = onCheckUpdate) {
+                            Icon(
+                                imageVector = Icons.Rounded.SystemUpdate,
+                                contentDescription = "Cek Update",
+                                tint = Color.White
                             )
                         }
                     }
@@ -129,16 +155,17 @@ fun MainScreen(
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (!feedbackMessage.isNullOrBlank()) {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = Color(0xFFE6F4EA)),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
                         text = feedbackMessage,
-                        modifier = Modifier.padding(12.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                         color = Color(0xFF0F5132),
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium
@@ -146,45 +173,34 @@ fun MainScreen(
                 }
             }
 
-            // 0. Banner Update Tersedia (Auto-Update In-App tanpa Uninstall)
+            // Update Banner (In-App without uninstall)
             if (availableUpdate != null) {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = Color(0xFFE0F2FE)),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Default.SystemUpdate,
+                                imageVector = Icons.Rounded.SystemUpdate,
                                 contentDescription = null,
-                                tint = Color(0xFF0369A1)
+                                tint = Color(0xFF0369A1),
+                                modifier = Modifier.size(20.dp)
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "Update Tersedia: v${availableUpdate.versionName}",
+                                text = "Update v${availableUpdate.versionName}",
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFF0C4A6E),
                                 style = MaterialTheme.typography.titleSmall
                             )
                         }
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = availableUpdate.changelog,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFF075985)
-                        )
                         Spacer(Modifier.height(10.dp))
                         if (updateDownloadProgress != null) {
                             LinearProgressIndicator(
                                 progress = { updateDownloadProgress / 100f },
                                 modifier = Modifier.fillMaxWidth()
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = "Mengunduh update... $updateDownloadProgress%",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFF0369A1)
                             )
                         } else {
                             Button(
@@ -192,95 +208,69 @@ fun MainScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7))
                             ) {
-                                Text("Unduh & Update Sekarang (Tanpa Hapus Data)")
+                                Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Update Sekarang")
                             }
                         }
                     }
                 }
             }
 
-            // 1. Master Toggle Card
-            SectionCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (settings.isEnabled && allReady) "Auto-Translate Aktif" else "Status Layanan",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = if (allReady) {
-                                "Buka WhatsApp untuk mulai menerjemahkan chat otomatis."
-                            } else {
-                                "Aktifkan 2 izin di bawah agar floating overlay berjalan di WA."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Switch(
-                        checked = settings.isEnabled,
-                        onCheckedChange = onToggleEnabled
-                    )
-                }
+            // 1. Kontrol Utama
+            CleanCard {
+                SwitchRow(
+                    icon = Icons.Rounded.Translate,
+                    title = "Layanan ATrans",
+                    checked = settings.isEnabled,
+                    onCheckedChange = onToggleEnabled
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = Color(0xFFEDF1EF))
+                SwitchRow(
+                    icon = Icons.Rounded.Keyboard,
+                    title = "Hanya saat mengetik",
+                    checked = settings.showOnlyWhenTyping,
+                    onCheckedChange = onToggleOnlyWhenTyping
+                )
             }
 
-            // 2. Setup 2 Izin Wajib
-            SectionCard(title = "1. Izin Wajib Android (Sekali Saja)") {
-                PermissionRow(
-                    title = "Tampil di Atas Aplikasi Lain",
-                    subtitle = "Untuk menampilkan kartu terjemahan melayang di atas layar WA.",
+            // 2. Izin Android
+            CleanCard(icon = Icons.Rounded.Layers, title = "Izin") {
+                PermissionItemRow(
+                    icon = Icons.Rounded.Layers,
+                    title = "Overlay",
                     granted = hasOverlayPermission,
                     onClick = onOpenOverlaySettings
                 )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
-                PermissionRow(
-                    title = "Layanan Aksesibilitas (ATrans)",
-                    subtitle = "Untuk membaca pesan masuk WA & mengisi hasil terjemahan ketikan.",
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = Color(0xFFEDF1EF))
+                PermissionItemRow(
+                    icon = Icons.Rounded.AccessibilityNew,
+                    title = "Aksesibilitas",
                     granted = hasAccessibilityPermission,
                     onClick = onOpenAccessibilitySettings
                 )
                 if (!hasAccessibilityPermission) {
                     Spacer(Modifier.height(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color(0xFFFFF8E1), RoundedCornerShape(10.dp))
-                            .padding(10.dp)
+                    OutlinedButton(
+                        onClick = onOpenAppInfoSettings,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column {
-                            Text(
-                                text = "Tips Android 13+: Jika tombol aksesibilitas terkunci ('Pengaturan terbatas'), buka Info Aplikasi → titik tiga pojok kanan atas → Izinkan pengaturan terbatas.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF795548)
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            OutlinedButton(onClick = onOpenAppInfoSettings) {
-                                Text("Buka Info Aplikasi")
-                            }
-                        }
+                        Icon(Icons.Rounded.Info, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Info Aplikasi (Pengaturan Terbatas)")
                     }
                 }
             }
 
-            // 3. Pengaturan Bahasa
-            SectionCard(title = "2. Bahasa Utama & Default Balasan") {
+            // 3. Bahasa
+            CleanCard(icon = Icons.Rounded.Language, title = "Bahasa") {
                 Text(
-                    text = "Bahasa Utama Kamu (pesan masuk diterjemahkan ke sini):",
+                    text = "Bahasa Saya",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Spacer(Modifier.height(6.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+                Spacer(Modifier.height(4.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("id", "en", "ms", "ar").forEach { code ->
                         FilterChip(
                             selected = settings.nativeLanguage == code,
@@ -289,19 +279,15 @@ fun MainScreen(
                         )
                     }
                 }
-
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "Bahasa Target Default (otomatis berubah sesuai bahasa lawan bicara di tiap chat):",
+                    text = "Target Default",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Spacer(Modifier.height(6.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    listOf("ar", "en", "zh", "ja", "ko", "tr", "fr", "de").forEach { code ->
+                Spacer(Modifier.height(4.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("ar", "en", "zh", "ja", "ko", "tr").forEach { code ->
                         FilterChip(
                             selected = settings.defaultTargetLanguage == code,
                             onClick = { onSelectDefaultTargetLanguage(code) },
@@ -311,14 +297,79 @@ fun MainScreen(
                 }
             }
 
-            // 4. Model Offline ML Kit (100% Gratis)
-            SectionCard(title = "3. Model Bahasa Offline (100% Gratis)") {
-                Text(
-                    text = "Unduh sekali (~30 MB/bahasa), setelah itu terjemahan berjalan full offline tanpa kuota & tanpa limit.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(10.dp))
+            // 4. Engine AI
+            CleanCard(icon = Icons.Rounded.AutoAwesome, title = "Engine") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = settings.engineType == EngineType.ML_KIT,
+                        onClick = { onSelectEngine(EngineType.ML_KIT) },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.CloudOff, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        label = { Text("Offline") }
+                    )
+                    FilterChip(
+                        selected = settings.engineType == EngineType.GEMINI,
+                        onClick = { onSelectEngine(EngineType.GEMINI) },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        label = { Text("Gemini AI") }
+                    )
+                }
+
+                if (settings.engineType == EngineType.GEMINI) {
+                    Spacer(Modifier.height(8.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        GeminiTranslationEngine.PRESET_MODELS.forEach { model ->
+                            FilterChip(
+                                selected = settings.geminiModel == model,
+                                onClick = { onSelectGeminiModel(model) },
+                                label = { Text(model.removePrefix("gemini-")) }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = apiKeyDraft,
+                        onValueChange = { apiKeyDraft = it },
+                        label = { Text("API Key") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { onTestGeminiKey(apiKeyDraft, settings.geminiModel) },
+                            enabled = !isTestingGemini && apiKeyDraft.isNotBlank(),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            if (isTestingGemini) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Tes")
+                            }
+                        }
+                        Button(
+                            onClick = { onSaveGeminiKey(apiKeyDraft) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Simpan")
+                        }
+                    }
+                }
+            }
+
+            // 5. Model Offline
+            CleanCard(icon = Icons.Rounded.CloudDownload, title = "Model Offline") {
                 val starterReady = "id" in downloadedModels && "ar" in downloadedModels
                 if (!starterReady) {
                     Button(
@@ -326,193 +377,116 @@ fun MainScreen(
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
                     ) {
-                        Icon(Icons.Default.CloudDownload, contentDescription = null)
+                        Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Unduh Paket Cepat: Indonesia + Arab")
+                        Text("Indonesia + Arab")
                     }
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(8.dp))
                 }
 
-                val featured = SupportedLanguages.all.take(10)
-                featured.forEachIndexed { idx, lang ->
+                SupportedLanguages.all.take(8).forEachIndexed { idx, lang ->
                     val isDownloaded = lang.code in downloadedModels
                     val isDownloading = lang.code in downloadingModels
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 6.dp),
+                            .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "${lang.nameId} (${lang.nativeName})",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = if (isDownloaded) "Siap offline" else "Belum diunduh",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isDownloaded) Color(0xFF15803D) else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        when {
-                            isDownloading -> {
-                                CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
-                            }
-                            isDownloaded -> {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Default.CheckCircle,
-                                        contentDescription = "Terunduh",
-                                        tint = Color(0xFF15803D),
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    IconButton(onClick = { onDeleteModel(lang.code) }) {
-                                        Icon(
-                                            imageVector = Icons.Default.DeleteOutline,
-                                            contentDescription = "Hapus model",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                            else -> {
-                                OutlinedButton(onClick = { onDownloadModel(lang.code) }) {
-                                    Text("Unduh")
-                                }
-                            }
-                        }
-                    }
-                    if (idx < featured.lastIndex) {
-                        HorizontalDivider(color = Color(0xFFF0F2F1))
-                    }
-                }
-            }
-
-            // 5. Engine Terjemahan (Default ML Kit Offline, Opsional Gemini API)
-            SectionCard(title = "4. Engine Terjemahan") {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = settings.engineType == EngineType.ML_KIT,
-                        onClick = { onSelectEngine(EngineType.ML_KIT) },
-                        label = { Text("ML Kit Offline (Gratis)") }
-                    )
-                    FilterChip(
-                        selected = settings.engineType == EngineType.GEMINI,
-                        onClick = { onSelectEngine(EngineType.GEMINI) },
-                        label = { Text("Gemini AI (Opsional)") }
-                    )
-                }
-                if (settings.engineType == EngineType.GEMINI) {
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = apiKeyDraft,
-                        onValueChange = { apiKeyDraft = it },
-                        label = { Text("Gemini API Key Pribadi") },
-                        placeholder = { Text("AIza...") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Button(
-                        onClick = { onSaveGeminiKey(apiKeyDraft) },
-                        modifier = Modifier.align(Alignment.End)
-                    ) {
-                        Text("Simpan API Key")
-                    }
-                }
-            }
-
-            // 6. Pembaruan Aplikasi (Auto-Update)
-            SectionCard(title = "5. Versi & Update Aplikasi") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Versi Terpasang: v$currentVersion",
+                            text = "${lang.nameId} (${lang.code.uppercase()})",
                             style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.Medium
                         )
-                        Text(
-                            text = "Update langsung menimpa versi lama tanpa uninstall & tanpa hilang data.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    if (isCheckingUpdate) {
-                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
-                    } else {
-                        OutlinedButton(onClick = onCheckUpdate) {
-                            Text("Cek Update")
+                        when {
+                            isDownloading -> CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            isDownloaded -> Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = null,
+                                    tint = Color(0xFF15803D),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                IconButton(
+                                    onClick = { onDeleteModel(lang.code) },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = "Hapus",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            else -> IconButton(
+                                onClick = { onDownloadModel(lang.code) },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CloudDownload,
+                                    contentDescription = "Unduh",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
+                    if (idx < 7) HorizontalDivider(color = Color(0xFFF1F5F3))
                 }
             }
 
-            // 7. Info Keamanan & Anti-Banned
-            Card(
-                colors = CardDefaults.cardColors(containerColor = Color(0xFFEDF7F3)),
-                shape = RoundedCornerShape(16.dp)
+            // Footer version
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Security,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            text = "Aman & Anti-Banned WhatsApp",
-                            fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "• Bekerja di WhatsApp resmi (tanpa modifikasi/root).\n" +
-                                "• Tidak pernah menekan tombol Kirim otomatis.\n" +
-                                "• Mode ML Kit berjalan 100% offline di HP kamu — isi chat tidak dikirim ke server mana pun.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFF1F2937)
-                        )
-                    }
-                }
+                Text(
+                    text = "ATrans v$currentVersion",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
-
-            Spacer(Modifier.height(12.dp))
         }
     }
 }
 
 @Composable
-private fun SectionCard(
+private fun CleanCard(
+    icon: ImageVector? = null,
     title: String? = null,
     content: @Composable () -> Unit
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        border = BorderStroke(1.dp, Color(0xFFE5EAE8)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(14.dp)) {
             if (title != null) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (icon != null) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
                 Spacer(Modifier.height(10.dp))
             }
             content()
@@ -521,9 +495,39 @@ private fun SectionCard(
 }
 
 @Composable
-private fun PermissionRow(
+private fun SwitchRow(
+    icon: ImageVector,
     title: String,
-    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun PermissionItemRow(
+    icon: ImageVector,
+    title: String,
     granted: Boolean,
     onClick: () -> Unit
 ) {
@@ -532,38 +536,31 @@ private fun PermissionRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = if (granted) Icons.Default.CheckCircle else Icons.Default.WarningAmber,
-                    contentDescription = null,
-                    tint = if (granted) Color(0xFF15803D) else Color(0xFFD97706),
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-            Spacer(Modifier.height(2.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (granted) Color(0xFF15803D) else Color(0xFFD97706),
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(Modifier.width(10.dp))
             Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium
             )
         }
-        Spacer(Modifier.width(10.dp))
         if (granted) {
-            Text(
-                text = "Aktif",
-                color = Color(0xFF15803D),
-                fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.labelMedium
+            Icon(
+                imageVector = Icons.Rounded.CheckCircle,
+                contentDescription = "Aktif",
+                tint = Color(0xFF15803D),
+                modifier = Modifier.size(22.dp)
             )
         } else {
-            Button(onClick = onClick) {
+            OutlinedButton(onClick = onClick) {
+                Icon(Icons.Rounded.WarningAmber, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
                 Text("Aktifkan")
             }
         }

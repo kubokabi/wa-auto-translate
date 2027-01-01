@@ -41,6 +41,7 @@ class MainActivity : ComponentActivity() {
                 var availableUpdate by remember { mutableStateOf<ReleaseInfo?>(null) }
                 var isCheckingUpdate by remember { mutableStateOf(false) }
                 var updateDownloadProgress by remember { mutableStateOf<Int?>(null) }
+                var isTestingGemini by remember { mutableStateOf(false) }
 
                 val lifecycleOwner = LocalLifecycleOwner.current
                 LaunchedEffect(lifecycleOwner) {
@@ -66,9 +67,9 @@ class MainActivity : ComponentActivity() {
                                 availableUpdate = release
                                 if (!silent) {
                                     feedback = if (release != null) {
-                                        "Update v${release.versionName} tersedia!"
+                                        "Update v${release.versionName} tersedia"
                                     } else {
-                                        "Aplikasi sudah versi terbaru (v${BuildConfig.VERSION_NAME})."
+                                        "Sudah versi terbaru (v${BuildConfig.VERSION_NAME})"
                                     }
                                 }
                             },
@@ -89,13 +90,12 @@ class MainActivity : ComponentActivity() {
                 fun triggerDownload(langCode: String) {
                     scope.launch {
                         downloadingModels = downloadingModels + langCode
-                        feedback = "Mengunduh model ${SupportedLanguages.label(langCode)}..."
                         val result = app.mlKitEngine.downloadModel(langCode)
                         downloadingModels = downloadingModels - langCode
                         downloadedModels = app.mlKitEngine.getDownloadedModelCodes()
                         feedback = result.fold(
-                            onSuccess = { "Model ${SupportedLanguages.label(langCode)} siap dipakai offline!" },
-                            onFailure = { "Gagal mengunduh model: ${it.localizedMessage}" }
+                            onSuccess = { "Model ${SupportedLanguages.label(langCode)} siap" },
+                            onFailure = { "Gagal unduh: ${it.localizedMessage}" }
                         )
                     }
                 }
@@ -111,13 +111,17 @@ class MainActivity : ComponentActivity() {
                     availableUpdate = availableUpdate,
                     isCheckingUpdate = isCheckingUpdate,
                     updateDownloadProgress = updateDownloadProgress,
+                    isTestingGemini = isTestingGemini,
                     onToggleEnabled = { enabled ->
                         scope.launch { app.preferencesRepository.setEnabled(enabled) }
+                    },
+                    onToggleOnlyWhenTyping = { onlyTyping ->
+                        scope.launch { app.preferencesRepository.setShowOnlyWhenTyping(onlyTyping) }
                     },
                     onCheckUpdate = { runUpdateCheck(silent = false) },
                     onInstallUpdate = { release ->
                         if (!AppUpdater.canInstallPackages(this)) {
-                            feedback = "Izinkan 'Install aplikasi tidak dikenal' dulu, lalu tap Update lagi."
+                            feedback = "Izinkan install dari sumber ini, lalu tap Update lagi"
                             AppUpdater.openInstallUnknownAppsSettings(this)
                             return@MainScreen
                         }
@@ -134,7 +138,7 @@ class MainActivity : ComponentActivity() {
                                     AppUpdater.launchApkInstaller(this@MainActivity, apkFile)
                                 },
                                 onFailure = { err ->
-                                    feedback = "Gagal mengunduh update: ${err.localizedMessage}"
+                                    feedback = "Gagal unduh update: ${err.localizedMessage}"
                                 }
                             )
                         }
@@ -153,14 +157,13 @@ class MainActivity : ComponentActivity() {
                         scope.launch {
                             app.mlKitEngine.deleteModel(code)
                             downloadedModels = app.mlKitEngine.getDownloadedModelCodes()
-                            feedback = "Model ${SupportedLanguages.label(code)} dihapus."
+                            feedback = "Model ${SupportedLanguages.label(code)} dihapus"
                         }
                     },
                     onDownloadStarterPack = {
                         scope.launch {
                             val targets = listOf("id", "ar").filter { it !in downloadedModels }
                             downloadingModels = downloadingModels + targets
-                            feedback = "Mengunduh paket offline Indonesia + Arab..."
                             var allOk = true
                             for (code in targets) {
                                 val res = app.mlKitEngine.downloadModel(code)
@@ -168,20 +171,30 @@ class MainActivity : ComponentActivity() {
                                 downloadingModels = downloadingModels - code
                             }
                             downloadedModels = app.mlKitEngine.getDownloadedModelCodes()
-                            feedback = if (allOk) {
-                                "Paket Indonesia + Arab berhasil diunduh! Siap dipakai offline."
-                            } else {
-                                "Sebagian model gagal diunduh. Pastikan koneksi internet aktif."
-                            }
+                            feedback = if (allOk) "Indonesia + Arab siap offline" else "Sebagian model gagal diunduh"
                         }
                     },
                     onSelectEngine = { engine ->
                         scope.launch { app.preferencesRepository.setEngineType(engine) }
                     },
+                    onSelectGeminiModel = { model ->
+                        scope.launch { app.preferencesRepository.setGeminiModel(model) }
+                    },
                     onSaveGeminiKey = { key ->
                         scope.launch {
                             app.preferencesRepository.setGeminiApiKey(key)
-                            feedback = "Gemini API Key tersimpan."
+                            feedback = "API Key tersimpan"
+                        }
+                    },
+                    onTestGeminiKey = { key, model ->
+                        scope.launch {
+                            isTestingGemini = true
+                            val res = app.geminiEngine.testConnection(key, model)
+                            isTestingGemini = false
+                            feedback = res.fold(
+                                onSuccess = { "OK ($model): $it" },
+                                onFailure = { "Gagal: ${it.localizedMessage}" }
+                            )
                         }
                     }
                 )

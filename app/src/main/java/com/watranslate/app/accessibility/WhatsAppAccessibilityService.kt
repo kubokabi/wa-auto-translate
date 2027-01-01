@@ -8,8 +8,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import com.watranslate.app.WaTranslateApp
 import com.watranslate.app.data.UserSettings
 import com.watranslate.app.overlay.FloatingOverlayManager
-import com.watranslate.app.overlay.OverlayUiState
-import com.watranslate.app.overlay.TranslatedMessageItem
+import com.watranslate.app.overlay.SelectableMessageItem
 import com.watranslate.app.translation.SupportedLanguages
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,11 +20,11 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
- * AccessibilityService scoped strictly to com.whatsapp and com.whatsapp.w4b.
- * - Reads visible incoming foreign messages and renders translations on a floating overlay.
- * - Remembers the detected language per chat room.
- * - Translates outgoing drafts via ACTION_SET_TEXT ONLY when user taps the floating button.
- * - NEVER clicks WhatsApp's Send button (100% anti-ban / human-in-the-loop).
+ * Zero-loop, on-demand AccessibilityService scoped strictly to com.whatsapp & com.whatsapp.w4b.
+ * - Never auto-translates in a background loop on every event.
+ * - Lightweight screen check updates only room visibility and typing state.
+ * - Translates ONLY the specific incoming message the user taps, or the outgoing draft on tap.
+ * - NEVER clicks WhatsApp's Send button (100% anti-ban).
  */
 class WhatsAppAccessibilityService : AccessibilityService() {
 
@@ -36,9 +35,8 @@ class WhatsAppAccessibilityService : AccessibilityService() {
     private var currentChatTitle = ""
     private var activePeerLang = "ar"
     private var lastOriginalDraft: String? = null
-    private var lastScannedSignature = ""
     private var isInWhatsApp = false
-    private var scanJob: Job? = null
+    private var uiCheckJob: Job? = null
 
     private val app: WaTranslateApp
         get() = application as WaTranslateApp
@@ -47,11 +45,12 @@ class WhatsAppAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         overlayManager = FloatingOverlayManager(
             context = this,
+            onOpenPanelClick = { loadSelectableMessages() },
+            onRefreshMessagesClick = { loadSelectableMessages() },
+            onMessageSelected = { item -> translateSelectedMessage(item) },
             onTranslateOutgoingClick = { handleTranslateOutgoing() },
             onUndoOutgoingClick = { handleUndoOutgoing() },
-            onTargetLangSelected = { lang -> handleManualTargetLang(lang) },
-            onToggleEnabledClick = { handleToggleEnabled() },
-            onRefreshClick = { scheduleScan(force = true) }
+            onTargetLangSelected = { lang -> handleManualTargetLang(lang) }
         )
 
         serviceScope.launch {
@@ -64,13 +63,12 @@ class WhatsAppAccessibilityService : AccessibilityService() {
                 )
                 overlayManager.updateState {
                     it.copy(
-                        isAutoTranslateEnabled = settings.isEnabled,
                         nativeLang = settings.nativeLanguage,
                         activePeerLang = activePeerLang
                     )
                 }
-                if (isInWhatsApp && settings.isEnabled) {
-                    scheduleScan(force = true)
+                if (!settings.isEnabled) {
+                    overlayManager.hide()
                 }
             }
         }
@@ -89,130 +87,183 @@ class WhatsAppAccessibilityService : AccessibilityService() {
         }
 
         isInWhatsApp = true
-        if (!Settings.canDrawOverlays(this)) return
+        if (!currentSettings.isEnabled || !Settings.canDrawOverlays(this)) {
+            overlayManager.hide()
+            return
+        }
 
-        when (event.eventType) {
-            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
-            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
-            AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
-                scheduleScan(force = false)
-            }
+        // Lightweight throttled check ONLY for chat room presence & typing state (NO auto-translate!)
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        ) {
+            scheduleLightweightCheck()
         }
     }
 
     override fun onInterrupt() {
-        scanJob?.cancel()
+        uiCheckJob?.cancel()
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        scanJob?.cancel()
+        uiCheckJob?.cancel()
         if (::overlayManager.isInitialized) {
             overlayManager.destroy()
         }
         serviceScope.cancel()
     }
 
-    private fun scheduleScan(force: Boolean) {
-        scanJob?.cancel()
-        scanJob = serviceScope.launch {
-            if (!force) delay(400L)
-            scanActiveWhatsAppScreen(force)
-        }
-    }
+    private fun scheduleLightweightCheck() {
+        uiCheckJob?.cancel()
+        uiCheckJob = serviceScope.launch {
+            delay(250L)
+            val root = rootInActiveWindow ?: return@launch
+            val parsed = WhatsAppNodeParser.parseScreen(root)
 
-    private suspend fun scanActiveWhatsAppScreen(force: Boolean) {
-        val root = rootInActiveWindow ?: return
-        val parsed = WhatsAppNodeParser.parseScreen(root)
+            if (!parsed.isInChatRoom) {
+                overlayManager.hide()
+                return@launch
+            }
 
-        if (!parsed.isInChatRoom) {
-            overlayManager.hide()
-            return
-        }
-
-        val chatChanged = parsed.chatTitle != currentChatTitle
-        if (chatChanged) {
-            currentChatTitle = parsed.chatTitle
-            lastOriginalDraft = null
-            activePeerLang = app.chatLanguageMemory.getLanguage(
-                currentChatTitle,
-                currentSettings.defaultTargetLanguage
-            )
-        }
-
-        overlayManager.show()
-        overlayManager.updateState {
-            it.copy(
-                isVisible = true,
-                isAutoTranslateEnabled = currentSettings.isEnabled,
-                chatTitle = currentChatTitle,
-                nativeLang = currentSettings.nativeLanguage,
-                activePeerLang = activePeerLang,
-                canUndoOutgoing = lastOriginalDraft != null
-            )
-        }
-
-        if (!currentSettings.isEnabled) {
-            overlayManager.updateState { it.copy(statusMessage = "Auto-translate dijeda") }
-            return
-        }
-
-        val recentMessages = parsed.visibleMessages.takeLast(8)
-        val signature = "$currentChatTitle|${recentMessages.joinToString("\u001F")}"
-        if (!force && signature == lastScannedSignature) return
-        lastScannedSignature = signature
-
-        val translatedItems = mutableListOf<TranslatedMessageItem>()
-        val nativeLang = currentSettings.nativeLanguage
-
-        for (msg in recentMessages) {
-            val detected = app.languageDetector.detectLanguage(msg) ?: continue
-            if (detected.equals(nativeLang, ignoreCase = true)) continue
-
-            // Remember detected peer language for this chat room
-            if (app.chatLanguageMemory.rememberLanguage(currentChatTitle, detected)) {
-                activePeerLang = detected
-                serviceScope.launch {
-                    app.preferencesRepository.saveChatLanguageMap(app.chatLanguageMemory.snapshot())
-                }
-            } else {
+            if (parsed.chatTitle != currentChatTitle) {
+                currentChatTitle = parsed.chatTitle
+                lastOriginalDraft = null
                 activePeerLang = app.chatLanguageMemory.getLanguage(
                     currentChatTitle,
                     currentSettings.defaultTargetLanguage
                 )
+                overlayManager.updateState {
+                    it.copy(
+                        chatTitle = currentChatTitle,
+                        activePeerLang = activePeerLang,
+                        messages = emptyList(),
+                        canUndoOutgoing = false,
+                        statusMessage = null
+                    )
+                }
+            }
+
+            val isTyping = parsed.inputText.isNotBlank()
+            val shouldShow = !currentSettings.showOnlyWhenTyping ||
+                isTyping ||
+                lastOriginalDraft != null ||
+                overlayManager.isPanelExpanded()
+
+            if (shouldShow) {
+                overlayManager.show()
+            } else {
+                overlayManager.hide()
+            }
+
+            overlayManager.updateState {
+                it.copy(
+                    isVisible = shouldShow,
+                    isTyping = isTyping,
+                    chatTitle = currentChatTitle,
+                    nativeLang = currentSettings.nativeLanguage,
+                    activePeerLang = activePeerLang,
+                    canUndoOutgoing = lastOriginalDraft != null
+                )
+            }
+        }
+    }
+
+    /**
+     * Triggered ONLY when user opens the overlay card or taps Refresh.
+     * Snapshots latest visible messages without translating them until user picks one.
+     */
+    private fun loadSelectableMessages() {
+        val root = rootInActiveWindow ?: return
+        val parsed = WhatsAppNodeParser.parseScreen(root)
+        val nativeLang = currentSettings.nativeLanguage
+        val visible = parsed.visibleMessages.takeLast(5)
+
+        val items = visible.map { msg ->
+            val cached = app.translationCoordinator.getCached(activePeerLang, nativeLang, msg)
+            SelectableMessageItem(
+                id = msg.hashCode().toString(),
+                originalText = msg,
+                snippet = MessageFilter.cleanSnippet(msg, 120),
+                detectedLang = if (cached != null) activePeerLang else null,
+                translatedText = cached,
+                isTranslating = false
+            )
+        }
+
+        overlayManager.updateState {
+            it.copy(
+                messages = items,
+                statusMessage = null
+            )
+        }
+    }
+
+    /**
+     * Translates ONLY the single message the user explicitly tapped.
+     */
+    private fun translateSelectedMessage(item: SelectableMessageItem) {
+        serviceScope.launch {
+            overlayManager.updateState { state ->
+                state.copy(
+                    statusMessage = null,
+                    messages = state.messages.map {
+                        if (it.id == item.id) it.copy(isTranslating = true) else it
+                    }
+                )
+            }
+
+            val nativeLang = currentSettings.nativeLanguage
+            val detected = app.languageDetector.detectLanguage(item.originalText)
+                ?.takeUnless { it.equals(nativeLang, ignoreCase = true) }
+                ?: activePeerLang
+
+            if (!detected.equals(nativeLang, ignoreCase = true)) {
+                if (app.chatLanguageMemory.rememberLanguage(currentChatTitle, detected)) {
+                    activePeerLang = detected
+                    app.preferencesRepository.saveChatLanguageMap(app.chatLanguageMemory.snapshot())
+                }
             }
 
             val result = app.translationCoordinator.translate(
-                text = msg,
+                text = item.originalText,
                 sourceLang = detected,
                 targetLang = nativeLang,
                 engineType = currentSettings.engineType,
                 geminiApiKey = currentSettings.geminiApiKey,
+                geminiModel = currentSettings.geminiModel,
                 onStatus = { status ->
                     overlayManager.updateState { it.copy(statusMessage = status) }
                 }
             )
 
-            result.onSuccess { translated ->
-                if (translated.isNotBlank() && !translated.equals(msg, ignoreCase = true)) {
-                    translatedItems.add(
-                        TranslatedMessageItem(
-                            originalText = MessageFilter.cleanSnippet(msg, 100),
-                            translatedText = translated,
-                            sourceLang = detected,
-                            targetLang = nativeLang
+            result.fold(
+                onSuccess = { translated ->
+                    overlayManager.updateState { state ->
+                        state.copy(
+                            activePeerLang = activePeerLang,
+                            statusMessage = null,
+                            messages = state.messages.map {
+                                if (it.id == item.id) {
+                                    it.copy(
+                                        detectedLang = detected,
+                                        translatedText = translated,
+                                        isTranslating = false
+                                    )
+                                } else it
+                            }
                         )
-                    )
+                    }
+                },
+                onFailure = { err ->
+                    overlayManager.updateState { state ->
+                        state.copy(
+                            statusMessage = err.localizedMessage ?: "Gagal menerjemahkan",
+                            messages = state.messages.map {
+                                if (it.id == item.id) it.copy(isTranslating = false) else it
+                            }
+                        )
+                    }
                 }
-            }
-        }
-
-        val latestThree = translatedItems.takeLast(3)
-        overlayManager.updateState {
-            it.copy(
-                activePeerLang = activePeerLang,
-                items = if (latestThree.isNotEmpty() || chatChanged) latestThree else it.items,
-                statusMessage = null
             )
         }
     }
@@ -223,7 +274,7 @@ class WhatsAppAccessibilityService : AccessibilityService() {
         val draft = inputNode?.text?.toString()?.trim().orEmpty()
 
         if (draft.isEmpty()) {
-            overlayManager.updateState { it.copy(statusMessage = "Ketik balasan dulu di kotak pesan WA") }
+            overlayManager.updateState { it.copy(statusMessage = "Ketik pesan di WA terlebih dahulu") }
             return
         }
 
@@ -232,10 +283,7 @@ class WhatsAppAccessibilityService : AccessibilityService() {
 
         serviceScope.launch {
             overlayManager.updateState {
-                it.copy(
-                    isTranslatingOutgoing = true,
-                    statusMessage = "Menerjemahkan ke ${SupportedLanguages.label(targetLang)}..."
-                )
+                it.copy(isTranslatingOutgoing = true, statusMessage = null)
             }
 
             val result = app.translationCoordinator.translate(
@@ -244,28 +292,28 @@ class WhatsAppAccessibilityService : AccessibilityService() {
                 targetLang = targetLang,
                 engineType = currentSettings.engineType,
                 geminiApiKey = currentSettings.geminiApiKey,
+                geminiModel = currentSettings.geminiModel,
                 onStatus = { status ->
                     overlayManager.updateState { it.copy(statusMessage = status) }
                 }
             )
 
             result.onSuccess { translated ->
-                val freshRoot = rootInActiveWindow
-                val freshInput = WhatsAppNodeParser.findInputNode(freshRoot)
+                val freshInput = WhatsAppNodeParser.findInputNode(rootInActiveWindow)
                 if (freshInput != null && setNodeText(freshInput, translated)) {
                     lastOriginalDraft = draft
                     overlayManager.updateState {
                         it.copy(
                             isTranslatingOutgoing = false,
                             canUndoOutgoing = true,
-                            statusMessage = "Siap dikirim (${SupportedLanguages.label(targetLang)}). Tekan Kirim di WA."
+                            statusMessage = null
                         )
                     }
                 } else {
                     overlayManager.updateState {
                         it.copy(
                             isTranslatingOutgoing = false,
-                            statusMessage = "Gagal mengisi kotak ketik WA. Coba tap kotak pesan dulu."
+                            statusMessage = "Ketuk kotak ketik WA lalu coba lagi"
                         )
                     }
                 }
@@ -273,7 +321,7 @@ class WhatsAppAccessibilityService : AccessibilityService() {
                 overlayManager.updateState {
                     it.copy(
                         isTranslatingOutgoing = false,
-                        statusMessage = "Gagal menerjemahkan: ${err.localizedMessage ?: "Cek koneksi/model"}"
+                        statusMessage = err.localizedMessage ?: "Gagal menerjemahkan"
                     )
                 }
             }
@@ -288,7 +336,7 @@ class WhatsAppAccessibilityService : AccessibilityService() {
             overlayManager.updateState {
                 it.copy(
                     canUndoOutgoing = false,
-                    statusMessage = "Teks asli dikembalikan"
+                    statusMessage = null
                 )
             }
         }
@@ -305,15 +353,8 @@ class WhatsAppAccessibilityService : AccessibilityService() {
         overlayManager.updateState {
             it.copy(
                 activePeerLang = langCode,
-                statusMessage = "Target balasan: ${SupportedLanguages.label(langCode)}"
+                statusMessage = null
             )
-        }
-    }
-
-    private fun handleToggleEnabled() {
-        val next = !currentSettings.isEnabled
-        serviceScope.launch {
-            app.preferencesRepository.setEnabled(next)
         }
     }
 

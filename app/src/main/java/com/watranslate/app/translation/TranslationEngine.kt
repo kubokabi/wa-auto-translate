@@ -52,6 +52,7 @@ class TranslationCoordinator(
         targetLang: String,
         engineType: EngineType,
         geminiApiKey: String,
+        geminiModel: String = GeminiTranslationEngine.DEFAULT_MODEL,
         onStatus: ((String) -> Unit)? = null
     ): Result<String> {
         val trimmed = text.trim()
@@ -66,12 +67,17 @@ class TranslationCoordinator(
 
         val result = when {
             engineType == EngineType.GEMINI && geminiApiKey.isNotBlank() -> {
-                geminiEngine.translateWithKey(trimmed, sourceLang, targetLang, geminiApiKey, onStatus)
-                    .recoverCatching {
-                        // Graceful fallback to offline ML Kit if Gemini fails / offline
-                        onStatus?.invoke("Fallback ke ML Kit offline...")
-                        mlKitEngine.translate(trimmed, sourceLang, targetLang, onStatus).getOrThrow()
-                    }
+                geminiEngine.translateWithKey(
+                    text = trimmed,
+                    sourceLang = sourceLang,
+                    targetLang = targetLang,
+                    apiKey = geminiApiKey,
+                    model = geminiModel,
+                    onStatus = onStatus
+                ).recoverCatching {
+                    onStatus?.invoke("Fallback offline...")
+                    mlKitEngine.translate(trimmed, sourceLang, targetLang, onStatus).getOrThrow()
+                }
             }
             else -> mlKitEngine.translate(trimmed, sourceLang, targetLang, onStatus)
         }
@@ -82,6 +88,10 @@ class TranslationCoordinator(
             }
         }
         return result
+    }
+
+    fun getCached(sourceLang: String, targetLang: String, text: String): String? {
+        return cache.get(sourceLang, targetLang, text)
     }
 
     fun clearCache() = cache.clear()

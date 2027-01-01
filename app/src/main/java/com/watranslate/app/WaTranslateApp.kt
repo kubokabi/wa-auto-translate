@@ -14,6 +14,8 @@ class WaTranslateApp : Application() {
         private set
     lateinit var mlKitEngine: MlKitTranslationEngine
         private set
+    lateinit var geminiEngine: GeminiTranslationEngine
+        private set
     lateinit var languageDetector: LanguageDetector
         private set
     lateinit var translationCoordinator: TranslationCoordinator
@@ -25,10 +27,11 @@ class WaTranslateApp : Application() {
         super.onCreate()
         preferencesRepository = PreferencesRepository(this)
         mlKitEngine = MlKitTranslationEngine()
+        geminiEngine = GeminiTranslationEngine()
         languageDetector = LanguageDetector()
         translationCoordinator = TranslationCoordinator(
             mlKitEngine = mlKitEngine,
-            geminiEngine = GeminiTranslationEngine(),
+            geminiEngine = geminiEngine,
             cache = TranslationCache(maxEntries = 500)
         )
         chatLanguageMemory = ChatLanguageMemory()
