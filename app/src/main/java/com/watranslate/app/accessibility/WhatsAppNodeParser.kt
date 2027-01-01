@@ -5,6 +5,13 @@ import android.view.accessibility.AccessibilityNodeInfo
 
 data class ParsedMessageNode(
     val text: String,
+    val isIncoming: Boolean,
+    val bounds: Rect = Rect()
+)
+
+data class BubbleHitResult(
+    val text: String,
+    val bounds: Rect,
     val isIncoming: Boolean
 )
 
@@ -72,6 +79,43 @@ object WhatsAppNodeParser {
         )
     }
 
+    /**
+     * Finds the exact WhatsApp message bubble at screen coordinates (rawX, rawY)
+     * when the user drags and drops the floating bullet onto a chat bubble.
+     */
+    fun findMessageBubbleAt(
+        root: AccessibilityNodeInfo?,
+        rawX: Int,
+        rawY: Int,
+        screenWidthPx: Int = 1080
+    ): BubbleHitResult? {
+        val parsed = parseScreen(root, screenWidthPx)
+        if (!parsed.isInChatRoom || parsed.parsedMessages.isEmpty()) return null
+
+        val pad = 28
+        // 1. Direct hit (with generous touch padding)
+        val direct = parsed.parsedMessages.firstOrNull { node ->
+            val b = node.bounds
+            rawX in (b.left - pad)..(b.right + pad) && rawY in (b.top - pad)..(b.bottom + pad)
+        }
+        if (direct != null) {
+            return BubbleHitResult(direct.text, Rect(direct.bounds), direct.isIncoming)
+        }
+
+        // 2. Fallback: nearest bubble vertically within 96px
+        val nearest = parsed.parsedMessages.minByOrNull { node ->
+            val centerY = (node.bounds.top + node.bounds.bottom) / 2
+            kotlin.math.abs(centerY - rawY)
+        }
+        if (nearest != null) {
+            val centerY = (nearest.bounds.top + nearest.bounds.bottom) / 2
+            if (kotlin.math.abs(centerY - rawY) <= 96) {
+                return BubbleHitResult(nearest.text, Rect(nearest.bounds), nearest.isIncoming)
+            }
+        }
+        return null
+    }
+
     fun findInputNode(root: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
         if (root == null) return null
         for (id in inputIds) {
@@ -124,7 +168,7 @@ object WhatsAppNodeParser {
                     // Use horizontal bubble center so long outgoing bubbles are not misclassified
                     val centerX = (rect.left + rect.right) / 2
                     val isIncoming = centerX <= halfScreen
-                    results.add(ParsedMessageNode(text = text, isIncoming = isIncoming))
+                    results.add(ParsedMessageNode(text = text, isIncoming = isIncoming, bounds = Rect(rect)))
                 }
             }
         }
@@ -155,7 +199,7 @@ object WhatsAppNodeParser {
                 val rect = Rect()
                 node.getBoundsInScreen(rect)
                 val isIncoming = ((rect.left + rect.right) / 2) <= (screenWidthPx / 2)
-                out.add(ParsedMessageNode(text = text, isIncoming = isIncoming))
+                out.add(ParsedMessageNode(text = text, isIncoming = isIncoming, bounds = Rect(rect)))
             }
         }
         for (i in 0 until node.childCount) {

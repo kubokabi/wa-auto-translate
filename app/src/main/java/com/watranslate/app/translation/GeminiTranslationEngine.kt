@@ -171,6 +171,30 @@ class GeminiTranslationEngine {
         )
     }
 
+    /**
+     * Layer 2: Ultra-cheap single batch language detection over the last 5-8 messages
+     * for Latin-script languages (English, Javanese, Sundanese, Minang, French, Turkish, etc.).
+     * Returns only a 2-10 char language code (~3 output tokens).
+     */
+    suspend fun detectLanguageBatch(
+        messages: List<String>,
+        apiKey: String,
+        model: String = DEFAULT_MODEL,
+        endpointUrl: String = DEFAULT_ENDPOINT_URL
+    ): Result<String?> = withContext(Dispatchers.IO) {
+        if (apiKey.isBlank() || messages.isEmpty()) return@withContext Result.success(null)
+        val joined = messages.takeLast(8).joinToString("\n") { "- ${it.take(120)}" }
+        val prompt = "Identify the primary language of these WhatsApp messages. " +
+            "Reply with ONLY a single code (e.g. en, id, ar, jv, su, min, ms, tr, fr, de, es) and nothing else:\n$joined"
+
+        callSinglePrompt(prompt, apiKey, model, endpointUrl).map { raw ->
+            val clean = raw.trim().lowercase().substringBefore(" ").substringBefore("\n")
+                .filter { it.isLetter() || it == '-' }
+                .take(12)
+            if (clean.length >= 2) clean else null
+        }
+    }
+
     private fun callSinglePrompt(
         prompt: String,
         apiKey: String,

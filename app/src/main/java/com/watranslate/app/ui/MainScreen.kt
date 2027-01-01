@@ -464,8 +464,8 @@ fun MainScreen(
                     ) {
                         GuideStepRow(Icons.Rounded.Layers, "Aktifkan Overlay & Aksesibilitas di atas.")
                         GuideStepRow(Icons.Rounded.Key, "Isi API Key di tab Pengaturan lalu Simpan.")
-                        GuideStepRow(Icons.Rounded.TouchApp, "Di WA, tap bullet untuk baca pesan & Saran Balas.")
-                        GuideStepRow(Icons.Rounded.Keyboard, "Saat mengetik, bullet jadi hijau — tap 1x untuk translate.")
+                        GuideStepRow(Icons.Rounded.TouchApp, "Seret & lepas bullet di atas bubble chat WA untuk menerjemahkan pesan tersebut.")
+                        GuideStepRow(Icons.Rounded.Keyboard, "Saat mengetik, bullet menyala hijau — tap 1x untuk translate (tahan untuk Undo).")
                     }
                 }
             } else {
