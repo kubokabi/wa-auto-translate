@@ -5,6 +5,7 @@ import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Rect
@@ -22,15 +23,16 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.watranslate.app.R
+import com.watranslate.app.translation.SupportedLanguages
 import kotlin.math.abs
 
 /**
- * Ultra-clean, zero-flicker 1-Bullet + Inline Bubble Tooltip overlay:
- * - No bulky card blocking WhatsApp chats.
- * - Tap 1x bullet: translates outgoing text in WhatsApp input box (bullet glows green & pulses while typing).
- * - Long-press bullet: Undo last translated outgoing text.
- * - Drag & Drop bullet onto any WhatsApp chat bubble: pops up a compact translation tooltip
- *   positioned RIGHT ABOVE that exact WhatsApp bubble (tap tooltip or scroll WA to dismiss).
+ * Sleek, zero-flicker oval floating capsule + inline WhatsApp bubble tooltip:
+ * - Idle: clean theme-aware capsule showing [Translate Icon] + detected language (e.g. "AR", "EN", "JW").
+ * - Typing: turns bright emerald + subtle pulse showing [Translate Icon] ID -> AR (1 tap translates draft!).
+ * - Loading: turns warm amber.
+ * - Long-press: Undo last translated outgoing text.
+ * - Drag & Drop onto any WhatsApp bubble: shows compact translation tooltip directly above that bubble.
  */
 class FloatingOverlayManager(
     private val context: Context,
@@ -41,13 +43,17 @@ class FloatingOverlayManager(
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    // Window 1: Single Smart Floating Bullet
-    private var bulletView: ImageView? = null
-    private var bulletParams: WindowManager.LayoutParams? = null
-    private var isBulletAttached = false
+    // Window 1: Single Smart Oval Capsule
+    private var capsuleView: LinearLayout? = null
+    private var capsuleParams: WindowManager.LayoutParams? = null
+    private var capsuleIcon: ImageView? = null
+    private var capsuleFromText: TextView? = null
+    private var capsuleArrowIcon: ImageView? = null
+    private var capsuleToText: TextView? = null
+    private var isCapsuleAttached = false
     private var pulseAnimator: AnimatorSet? = null
     private var isPulsing = false
-    private var lastBulletMode = -1 // 0=idle, 1=typing, 2=translating
+    private var lastRenderKey = ""
 
     // Window 2: Inline Translation Tooltip anchored directly above the dropped WA bubble
     private var tooltipView: LinearLayout? = null
@@ -60,26 +66,26 @@ class FloatingOverlayManager(
     fun show() {
         mainHandler.post {
             if (!Settings.canDrawOverlays(context)) return@post
-            if (isBulletAttached) {
-                bulletView?.visibility = View.VISIBLE
+            if (isCapsuleAttached) {
+                capsuleView?.visibility = View.VISIBLE
                 return@post
             }
-            createBulletView()
+            createCapsuleView()
             try {
-                windowManager.addView(bulletView, bulletParams)
-                isBulletAttached = true
-                renderBulletState()
+                windowManager.addView(capsuleView, capsuleParams)
+                isCapsuleAttached = true
+                renderCapsuleState()
             } catch (_: Exception) {
-                isBulletAttached = false
+                isCapsuleAttached = false
             }
         }
     }
 
     fun hide() {
         mainHandler.post {
-            lastBulletMode = -1
-            stopBulletPulse()
-            bulletView?.visibility = View.GONE
+            lastRenderKey = ""
+            stopCapsulePulse()
+            capsuleView?.visibility = View.GONE
             dismissTooltipInternal()
         }
     }
@@ -102,6 +108,7 @@ class FloatingOverlayManager(
                 }
             }
 
+            applyTooltipTheme()
             tooltipTextView?.text = text
             val screenWidth = context.resources.displayMetrics.widthPixels
             val screenHeight = context.resources.displayMetrics.heightPixels
@@ -113,7 +120,6 @@ class FloatingOverlayManager(
                 (screenWidth - tooltipWidth) / 2
             }
             val targetY = if (anchorBounds != null) {
-                // Position directly above the chosen WhatsApp bubble
                 (anchorBounds.top - dp(72)).coerceIn(dp(64), (screenHeight - dp(160)).coerceAtLeast(dp(64)))
             } else {
                 dp(110)
@@ -134,10 +140,10 @@ class FloatingOverlayManager(
 
     fun destroy() {
         mainHandler.post {
-            stopBulletPulse()
-            if (isBulletAttached && bulletView != null) {
+            stopCapsulePulse()
+            if (isCapsuleAttached && capsuleView != null) {
                 try {
-                    windowManager.removeView(bulletView)
+                    windowManager.removeView(capsuleView)
                 } catch (_: Exception) {
                 }
             }
@@ -147,9 +153,9 @@ class FloatingOverlayManager(
                 } catch (_: Exception) {
                 }
             }
-            isBulletAttached = false
+            isCapsuleAttached = false
             isTooltipAttached = false
-            bulletView = null
+            capsuleView = null
             tooltipView = null
         }
     }
@@ -157,10 +163,15 @@ class FloatingOverlayManager(
     fun updateState(reducer: (OverlayUiState) -> OverlayUiState) {
         mainHandler.post {
             currentState = reducer(currentState)
-            if (isBulletAttached) {
-                renderBulletState()
+            if (isCapsuleAttached) {
+                renderCapsuleState()
             }
         }
+    }
+
+    private fun isSystemDark(): Boolean {
+        val uiMode = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        return uiMode == Configuration.UI_MODE_NIGHT_YES
     }
 
     private fun dismissTooltipInternal() {
@@ -168,30 +179,64 @@ class FloatingOverlayManager(
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun createBulletView() {
+    private fun createCapsuleView() {
         val screenWidth = context.resources.displayMetrics.widthPixels
         val params = WindowManager.LayoutParams(
-            dp(48),
-            dp(48),
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = screenWidth - dp(60)
+            x = screenWidth - dp(84)
             y = dp(320)
         }
-        bulletParams = params
+        capsuleParams = params
 
-        bulletView = ImageView(context).apply {
-            setImageResource(R.drawable.ic_translate)
-            setColorFilter(Color.parseColor("#00A884"))
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            background = circleBg(Color.parseColor("#111B21"), Color.parseColor("#00A884"), dp(2))
+        val pill = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(9), dp(12), dp(9))
             elevation = dp(8).toFloat()
-            attachBulletTouch(this, params)
+            attachCapsuleTouch(this, params)
         }
+
+        val icon = ImageView(context).apply {
+            setImageResource(R.drawable.ic_translate)
+            layoutParams = LinearLayout.LayoutParams(dp(18), dp(18))
+        }
+        val fromText = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(6), 0, 0, 0)
+            visibility = View.GONE
+        }
+        val arrowIcon = ImageView(context).apply {
+            setImageResource(R.drawable.ic_arrow_forward)
+            layoutParams = LinearLayout.LayoutParams(dp(13), dp(13)).apply {
+                marginStart = dp(4)
+                marginEnd = dp(4)
+            }
+            visibility = View.GONE
+        }
+        val toText = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(6), 0, 0, 0)
+        }
+
+        pill.addView(icon)
+        pill.addView(fromText)
+        pill.addView(arrowIcon)
+        pill.addView(toText)
+
+        capsuleIcon = icon
+        capsuleFromText = fromText
+        capsuleArrowIcon = arrowIcon
+        capsuleToText = toText
+        capsuleView = pill
     }
 
     private fun createTooltipView() {
@@ -213,7 +258,6 @@ class FloatingOverlayManager(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(10), dp(10), dp(10))
-            background = roundedBg(Color.parseColor("#111B21"), dp(14).toFloat(), Color.parseColor("#00A884"), dp(1))
             elevation = dp(10).toFloat()
             setOnClickListener { dismissTooltipInternal() }
         }
@@ -225,7 +269,6 @@ class FloatingOverlayManager(
         }
 
         val textView = TextView(context).apply {
-            setTextColor(Color.parseColor("#E9EDEF"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setTypeface(null, Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -246,44 +289,94 @@ class FloatingOverlayManager(
         tooltipView = box
     }
 
-    private fun renderBulletState() {
-        val bullet = bulletView ?: return
+    private fun applyTooltipTheme() {
+        val dark = isSystemDark()
+        tooltipView?.background = roundedBg(
+            fillColor = Color.parseColor(if (dark) "#1F2C34" else "#FFFFFF"),
+            radiusPx = dp(14).toFloat(),
+            strokeColor = Color.parseColor("#00A884"),
+            strokeWidthPx = dp(1)
+        )
+        tooltipTextView?.setTextColor(Color.parseColor(if (dark) "#E9EDEF" else "#111827"))
+    }
+
+    private fun renderCapsuleState() {
+        val pill = capsuleView ?: return
+        val nativeBadge = SupportedLanguages.badge(currentState.nativeLang)
+        val peerBadge = SupportedLanguages.badge(currentState.activePeerLang)
+        val dark = isSystemDark()
+
         val mode = when {
             currentState.isTranslatingOutgoing -> 2
             currentState.isTyping -> 1
             else -> 0
         }
-        if (mode != lastBulletMode) {
-            lastBulletMode = mode
-            when (mode) {
-                2 -> {
-                    bullet.background = circleBg(Color.parseColor("#F59E0B"), Color.WHITE, dp(2))
-                    bullet.setColorFilter(Color.WHITE)
-                    startBulletPulse()
+
+        val renderKey = "$mode|$nativeBadge|$peerBadge|$dark"
+        if (renderKey == lastRenderKey) return
+        lastRenderKey = renderKey
+
+        when (mode) {
+            2 -> {
+                // Translating (Amber)
+                pill.background = roundedBg(Color.parseColor("#F59E0B"), dp(22).toFloat(), Color.WHITE, dp(2))
+                capsuleIcon?.setColorFilter(Color.WHITE)
+                capsuleFromText?.visibility = View.GONE
+                capsuleArrowIcon?.visibility = View.GONE
+                capsuleToText?.apply {
+                    text = "..."
+                    setTextColor(Color.WHITE)
+                    setPadding(dp(6), 0, 0, 0)
                 }
-                1 -> {
-                    bullet.background = circleBg(Color.parseColor("#00A884"), Color.WHITE, dp(2))
-                    bullet.setColorFilter(Color.WHITE)
-                    startBulletPulse()
+                startCapsulePulse()
+            }
+            1 -> {
+                // Typing active (Bright Emerald + pulse: ID -> AR)
+                pill.background = roundedBg(Color.parseColor("#00A884"), dp(22).toFloat(), Color.WHITE, dp(2))
+                capsuleIcon?.setColorFilter(Color.WHITE)
+                capsuleFromText?.apply {
+                    text = nativeBadge
+                    setTextColor(Color.WHITE)
+                    visibility = View.VISIBLE
                 }
-                else -> {
-                    bullet.background = circleBg(Color.parseColor("#111B21"), Color.parseColor("#00A884"), dp(2))
-                    bullet.setColorFilter(Color.parseColor("#00A884"))
-                    stopBulletPulse()
+                capsuleArrowIcon?.apply {
+                    setColorFilter(Color.WHITE)
+                    visibility = View.VISIBLE
                 }
+                capsuleToText?.apply {
+                    text = peerBadge
+                    setTextColor(Color.WHITE)
+                    setPadding(0, 0, 0, 0)
+                }
+                startCapsulePulse()
+            }
+            else -> {
+                // Idle (Theme-aware clean capsule showing detected peer language, e.g. "AR" / "EN")
+                val fill = if (dark) Color.parseColor("#1F2C34") else Color.WHITE
+                val textCol = if (dark) Color.parseColor("#E9EDEF") else Color.parseColor("#075E54")
+                pill.background = roundedBg(fill, dp(22).toFloat(), Color.parseColor("#00A884"), dp(2))
+                capsuleIcon?.setColorFilter(Color.parseColor("#00A884"))
+                capsuleFromText?.visibility = View.GONE
+                capsuleArrowIcon?.visibility = View.GONE
+                capsuleToText?.apply {
+                    text = peerBadge
+                    setTextColor(textCol)
+                    setPadding(dp(6), 0, 0, 0)
+                }
+                stopCapsulePulse()
             }
         }
     }
 
-    private fun startBulletPulse() {
-        val bullet = bulletView ?: return
+    private fun startCapsulePulse() {
+        val pill = capsuleView ?: return
         if (isPulsing) return
         isPulsing = true
-        val scaleX = ObjectAnimator.ofFloat(bullet, View.SCALE_X, 1f, 0.92f, 1f).apply {
+        val scaleX = ObjectAnimator.ofFloat(pill, View.SCALE_X, 1f, 0.94f, 1f).apply {
             repeatCount = ValueAnimator.INFINITE
             duration = 950L
         }
-        val scaleY = ObjectAnimator.ofFloat(bullet, View.SCALE_Y, 1f, 0.92f, 1f).apply {
+        val scaleY = ObjectAnimator.ofFloat(pill, View.SCALE_Y, 1f, 0.94f, 1f).apply {
             repeatCount = ValueAnimator.INFINITE
             duration = 950L
         }
@@ -293,19 +386,19 @@ class FloatingOverlayManager(
         }
     }
 
-    private fun stopBulletPulse() {
+    private fun stopCapsulePulse() {
         if (!isPulsing) return
         isPulsing = false
         pulseAnimator?.cancel()
         pulseAnimator = null
-        bulletView?.let {
+        capsuleView?.let {
             it.scaleX = 1f
             it.scaleY = 1f
         }
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun attachBulletTouch(view: View, params: WindowManager.LayoutParams) {
+    private fun attachCapsuleTouch(view: View, params: WindowManager.LayoutParams) {
         var initialX = 0
         var initialY = 0
         var initialTouchX = 0f
@@ -339,14 +432,14 @@ class FloatingOverlayManager(
                     val dy = (event.rawY - initialTouchY).toInt()
                     if (abs(dx) > 10 || abs(dy) > 10) {
                         moved = true
-                        view.alpha = 0.8f
+                        view.alpha = 0.82f
                         mainHandler.removeCallbacks(longPressRunnable)
                     }
                     params.x = initialX + dx
                     params.y = initialY + dy
-                    if (isBulletAttached && bulletView != null) {
+                    if (isCapsuleAttached && capsuleView != null) {
                         try {
-                            windowManager.updateViewLayout(bulletView, params)
+                            windowManager.updateViewLayout(capsuleView, params)
                         } catch (_: Exception) {
                         }
                     }
@@ -357,17 +450,16 @@ class FloatingOverlayManager(
                     view.alpha = 1f
                     if (event.action == MotionEvent.ACTION_UP) {
                         if (!moved && !longPressed) {
-                            // Tap 1x: exclusively translates outgoing draft in WA input box
                             onTranslateOutgoingClick()
                         } else if (moved) {
                             val dropX = event.rawX.toInt()
                             val dropY = event.rawY.toInt()
-                            // Snap bullet neatly back to nearest screen edge
                             val screenWidth = context.resources.displayMetrics.widthPixels
-                            params.x = if (dropX < screenWidth / 2) dp(10) else screenWidth - dp(58)
-                            if (isBulletAttached && bulletView != null) {
+                            val w = view.width.coerceAtLeast(dp(72))
+                            params.x = if (dropX < screenWidth / 2) dp(10) else (screenWidth - w - dp(10)).coerceAtLeast(dp(10))
+                            if (isCapsuleAttached && capsuleView != null) {
                                 try {
-                                    windowManager.updateViewLayout(bulletView, params)
+                                    windowManager.updateViewLayout(capsuleView, params)
                                 } catch (_: Exception) {
                                 }
                             }
@@ -380,13 +472,6 @@ class FloatingOverlayManager(
             }
         }
     }
-
-    private fun circleBg(fillColor: Int, strokeColor: Int, strokeWidthPx: Int): GradientDrawable =
-        GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(fillColor)
-            setStroke(strokeWidthPx, strokeColor)
-        }
 
     private fun roundedBg(
         fillColor: Int,

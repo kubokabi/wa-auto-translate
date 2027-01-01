@@ -292,8 +292,10 @@ class WhatsAppAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Triggered when user drags and drops the floating bullet onto any WhatsApp message bubble.
-     * Displays a compact inline translation tooltip directly above that exact bubble.
+     * Triggered when user drags and drops the floating capsule onto ANY WhatsApp message bubble.
+     * Supports full 2-way & multi-language chats:
+     * - Foreign bubble (AR, EN, JW, etc.) -> translates to native language (ID) & updates capsule badge.
+     * - Native bubble (ID) -> translates to active peer language (e.g. ID -> AR / ID -> EN).
      */
     private fun handleDropOnBubble(rawX: Int, rawY: Int) {
         val root = findWhatsAppRoot() ?: return
@@ -313,10 +315,27 @@ class WhatsAppAccessibilityService : AccessibilityService() {
             )
             result.fold(
                 onSuccess = { res ->
-                    if (hit.isIncoming && !res.detectedLang.equals(nativeLang, ignoreCase = true)) {
+                    if (res.detectedLang.equals(nativeLang, ignoreCase = true)) {
+                        // Bubble is already in user's native language -> translate 2nd way (native -> peer)
+                        val peerTarget = activePeerLang.ifBlank { currentSettings.defaultTargetLanguage }
+                        val reverse = app.translationCoordinator.translateOutgoing(
+                            text = hit.text,
+                            sourceLang = nativeLang,
+                            targetLang = peerTarget,
+                            apiKey = currentSettings.geminiApiKey,
+                            model = currentSettings.geminiModel,
+                            endpointUrl = currentSettings.aiEndpointUrl,
+                            style = currentSettings.translationStyle
+                        )
+                        reverse.fold(
+                            onSuccess = { revText -> overlayManager.showInlineTooltip(revText, hit.bounds) },
+                            onFailure = { overlayManager.showInlineTooltip(res.translatedText, hit.bounds) }
+                        )
+                    } else {
+                        // Foreign bubble -> remember its language so multilingual group chats adapt instantly!
                         rememberPeerLang(currentChatTitle, res.detectedLang)
+                        overlayManager.showInlineTooltip(res.translatedText, hit.bounds)
                     }
-                    overlayManager.showInlineTooltip(res.translatedText, hit.bounds)
                 },
                 onFailure = { err ->
                     overlayManager.showInlineTooltip(err.localizedMessage ?: "Gagal menerjemahkan", hit.bounds)
