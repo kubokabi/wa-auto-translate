@@ -20,8 +20,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AccessibilityNew
+import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudDownload
@@ -32,14 +35,13 @@ import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -101,6 +103,9 @@ fun MainScreen(
     isCheckingUpdate: Boolean,
     updateDownloadProgress: Int?,
     isTestingAi: Boolean,
+    testSuccess: Boolean,
+    isSavingAi: Boolean,
+    saveSuccess: Boolean,
     snackbarHostState: SnackbarHostState,
     onToggleEnabled: (Boolean) -> Unit,
     onToggleOnlyWhenTyping: (Boolean) -> Unit,
@@ -113,6 +118,7 @@ fun MainScreen(
     onSelectNativeLanguage: (String) -> Unit,
     onSelectDefaultTargetLanguage: (String) -> Unit,
     onSelectTranslationStyle: (String) -> Unit,
+    onAiDraftChanged: () -> Unit,
     onSaveAiConfig: (url: String, model: String, apiKey: String) -> Unit,
     onTestAiConfig: (url: String, model: String, apiKey: String) -> Unit
 ) {
@@ -455,17 +461,96 @@ fun MainScreen(
                     )
                 }
 
-                // Group 4: Cara Pakai
+                // Group 4: Cara Pakai (Full Ilustrasi Visual 2x2)
                 SectionLabel("CARA PAKAI")
-                TonalGroupCard {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        GuideStepRow(Icons.Rounded.Layers, "Aktifkan Overlay & Aksesibilitas di atas.")
-                        GuideStepRow(Icons.Rounded.Key, "Isi API Key di tab Pengaturan lalu Simpan.")
-                        GuideStepRow(Icons.Rounded.TouchApp, "Seret & lepas bullet di atas bubble chat WA untuk menerjemahkan pesan tersebut.")
-                        GuideStepRow(Icons.Rounded.Keyboard, "Saat mengetik, bullet menyala hijau — tap 1x untuk translate (tahan untuk Undo).")
+                        IllustrationGuideCard(
+                            title = "Seret ke Bubble WA",
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            // Mini WA bubble + tooltip illustration
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(MaterialTheme.colorScheme.primary)
+                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                ) {
+                                    Text("Apa kabar?", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelSmall)
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Text("كيف حالك؟", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+
+                        IllustrationGuideCard(
+                            title = "Tap Saat Mengetik",
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            // Mini active green capsule illustration
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(Color(0xFF00A884))
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Rounded.Translate, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("ID", color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = Color.White, modifier = Modifier.padding(horizontal = 3.dp).size(11.dp))
+                                        Text("AR", color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                                Icon(Icons.Rounded.TouchApp, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        IllustrationGuideCard(
+                            title = "Tahan untuk Undo",
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            TonalIconBadge(
+                                icon = Icons.Rounded.Undo,
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                iconTint = MaterialTheme.colorScheme.primary,
+                                size = 42
+                            )
+                        }
+
+                        IllustrationGuideCard(
+                            title = "OFF untuk m-Bank",
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            TonalIconBadge(
+                                icon = Icons.Rounded.AccountBalance,
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                iconTint = MaterialTheme.colorScheme.primary,
+                                size = 42
+                            )
+                        }
                     }
                 }
             } else {
@@ -513,7 +598,10 @@ fun MainScreen(
                         Spacer(Modifier.height(10.dp))
                         OutlinedTextField(
                             value = endpointDraft,
-                            onValueChange = { endpointDraft = it },
+                            onValueChange = {
+                                endpointDraft = it
+                                onAiDraftChanged()
+                            },
                             label = { Text("Endpoint URL") },
                             leadingIcon = { Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(18.dp)) },
                             shape = RoundedCornerShape(14.dp),
@@ -523,7 +611,10 @@ fun MainScreen(
                         Spacer(Modifier.height(10.dp))
                         OutlinedTextField(
                             value = modelDraft,
-                            onValueChange = { modelDraft = it },
+                            onValueChange = {
+                                modelDraft = it
+                                onAiDraftChanged()
+                            },
                             label = { Text("Model") },
                             leadingIcon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp)) },
                             shape = RoundedCornerShape(14.dp),
@@ -533,7 +624,10 @@ fun MainScreen(
                         Spacer(Modifier.height(10.dp))
                         OutlinedTextField(
                             value = apiKeyDraft,
-                            onValueChange = { apiKeyDraft = it },
+                            onValueChange = {
+                                apiKeyDraft = it
+                                onAiDraftChanged()
+                            },
                             label = { Text("API Key") },
                             leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(18.dp)) },
                             visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
@@ -556,27 +650,47 @@ fun MainScreen(
                         ) {
                             OutlinedButton(
                                 onClick = { onTestAiConfig(endpointDraft, modelDraft, apiKeyDraft) },
-                                enabled = !isTestingAi && apiKeyDraft.isNotBlank(),
+                                enabled = !isTestingAi && !isSavingAi && apiKeyDraft.isNotBlank(),
                                 shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
                             ) {
-                                if (isTestingAi) {
-                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                } else {
-                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Tes")
+                                when {
+                                    isTestingAi -> CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                    testSuccess -> Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = "Berhasil",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    else -> Text("Tes", fontWeight = FontWeight.SemiBold)
                                 }
                             }
                             Button(
                                 onClick = { onSaveAiConfig(endpointDraft, modelDraft, apiKeyDraft) },
-                                enabled = apiKeyDraft.isNotBlank(),
+                                enabled = !isSavingAi && !isTestingAi && apiKeyDraft.isNotBlank(),
                                 shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
                             ) {
-                                Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Simpan")
+                                when {
+                                    isSavingAi -> CircularProgressIndicator(
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                    saveSuccess -> Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = "Tersimpan",
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    else -> Text("Simpan", fontWeight = FontWeight.SemiBold)
+                                }
                             }
                         }
                     }
@@ -840,26 +954,41 @@ private fun BigTechNavRow(
 }
 
 @Composable
-private fun GuideStepRow(
-    icon: ImageVector,
-    text: String
+private fun IllustrationGuideCard(
+    title: String,
+    modifier: Modifier = Modifier,
+    visual: @Composable () -> Unit
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(18.dp)
-        )
-        Spacer(Modifier.width(12.dp))
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(64.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.background),
+                contentAlignment = Alignment.Center
+            ) {
+                visual()
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
     }
 }
 

@@ -44,6 +44,9 @@ class MainActivity : ComponentActivity() {
                 var isCheckingUpdate by remember { mutableStateOf(false) }
                 var updateDownloadProgress by remember { mutableStateOf<Int?>(null) }
                 var isTestingAi by remember { mutableStateOf(false) }
+                var testSuccess by remember { mutableStateOf(false) }
+                var isSavingAi by remember { mutableStateOf(false) }
+                var saveSuccess by remember { mutableStateOf(false) }
 
                 fun showMessage(msg: String) {
                     scope.launch {
@@ -104,6 +107,9 @@ class MainActivity : ComponentActivity() {
                     isCheckingUpdate = isCheckingUpdate,
                     updateDownloadProgress = updateDownloadProgress,
                     isTestingAi = isTestingAi,
+                    testSuccess = testSuccess,
+                    isSavingAi = isSavingAi,
+                    saveSuccess = saveSuccess,
                     snackbarHostState = snackbarHostState,
                     onToggleEnabled = { enabled ->
                         scope.launch {
@@ -174,24 +180,37 @@ class MainActivity : ComponentActivity() {
                             showMessage(if (style == "polite") "Gaya: Native Sopan" else "Gaya: Native Faktual")
                         }
                     },
+                    onAiDraftChanged = {
+                        testSuccess = false
+                        saveSuccess = false
+                    },
                     onSaveAiConfig = { url, model, key ->
                         scope.launch {
+                            isSavingAi = true
+                            saveSuccess = false
                             app.preferencesRepository.setAiEndpointUrl(url)
                             app.preferencesRepository.setGeminiModel(model)
                             app.preferencesRepository.setGeminiApiKey(key)
+                            delay(300L)
+                            isSavingAi = false
+                            saveSuccess = true
                             showMessage("Pengaturan AI tersimpan")
                         }
                     },
                     onTestAiConfig = { url, model, key ->
                         scope.launch {
                             isTestingAi = true
+                            testSuccess = false
                             val res = app.geminiEngine.testConnection(key, model, url)
                             isTestingAi = false
-                            showMessage(
-                                res.fold(
-                                    onSuccess = { "Berhasil: $it" },
-                                    onFailure = { "Gagal: ${it.localizedMessage}" }
-                                )
+                            res.fold(
+                                onSuccess = {
+                                    testSuccess = true
+                                },
+                                onFailure = {
+                                    testSuccess = false
+                                    showMessage("Gagal: ${it.localizedMessage}")
+                                }
                             )
                         }
                     }
