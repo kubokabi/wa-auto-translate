@@ -1,6 +1,7 @@
 package com.watranslate.app.accessibility
 
 import android.accessibilityservice.AccessibilityService
+import android.graphics.Rect
 import android.os.Bundle
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
@@ -43,6 +44,8 @@ class WhatsAppAccessibilityService : AccessibilityService() {
     private var uiCheckJob: Job? = null
     private var dropTranslateJob: Job? = null
     private var isTranslatingOutgoingNow = false
+    private var lastDroppedBubbleText: String? = null
+    private var lastDroppedBubbleBounds: Rect? = null
 
     private val app: WaTranslateApp
         get() = application as WaTranslateApp
@@ -74,7 +77,8 @@ class WhatsAppAccessibilityService : AccessibilityService() {
             onTranslateOutgoingClick = { handleTranslateOutgoing() },
             onUndoOutgoingClick = { handleUndoOutgoing() },
             onBulletDroppedAt = { rawX, rawY -> handleDropOnBubble(rawX, rawY) },
-            onManualLanguageSelected = { src, tgt, isAuto -> handleManualLanguageChange(src, tgt, isAuto) }
+            onManualLanguageSelected = { src, tgt, isAuto -> handleManualLanguageChange(src, tgt, isAuto) },
+            onRetranslateBubble = { targetLang -> handleRetranslateBubble(targetLang) }
         )
 
         serviceScope.launch {
@@ -329,6 +333,8 @@ class WhatsAppAccessibilityService : AccessibilityService() {
             return
         }
 
+        lastDroppedBubbleText = hit.text
+        lastDroppedBubbleBounds = Rect(hit.bounds)
         dropTranslateJob?.cancel()
         overlayManager.showInlineTooltip("Menerjemahkan...", hit.bounds)
         dropTranslateJob = serviceScope.launch {
@@ -356,17 +362,44 @@ class WhatsAppAccessibilityService : AccessibilityService() {
                             style = currentSettings.translationStyle
                         )
                         reverse.fold(
-                            onSuccess = { revText -> overlayManager.showInlineTooltip(revText, hit.bounds) },
-                            onFailure = { overlayManager.showInlineTooltip(res.translatedText, hit.bounds) }
+                            onSuccess = { revText -> overlayManager.showInlineTooltip(revText, hit.bounds, peerTarget) },
+                            onFailure = { overlayManager.showInlineTooltip(res.translatedText, hit.bounds, nativeLang) }
                         )
                     } else {
                         // Foreign bubble -> remember its language so multilingual group chats adapt instantly!
-                        rememberPeerLang(currentChatTitle, res.detectedLang)
-                        overlayManager.showInlineTooltip(res.translatedText, hit.bounds)
+                        if (currentChatTitle !in manualOverrideChats) {
+                            rememberPeerLang(currentChatTitle, res.detectedLang)
+                        }
+                        overlayManager.showInlineTooltip(res.translatedText, hit.bounds, nativeLang)
                     }
                 },
                 onFailure = { err ->
                     overlayManager.showInlineTooltip(err.localizedMessage ?: "Gagal menerjemahkan", hit.bounds)
+                }
+            )
+        }
+    }
+
+    private fun handleRetranslateBubble(targetLang: String) {
+        val text = lastDroppedBubbleText ?: return
+        val bounds = lastDroppedBubbleBounds
+        dropTranslateJob?.cancel()
+        overlayManager.showInlineTooltip("Menerjemahkan...", bounds, targetLang)
+        dropTranslateJob = serviceScope.launch {
+            val result = app.translationCoordinator.translateIncomingAuto(
+                text = text,
+                targetLang = targetLang,
+                apiKey = currentSettings.geminiApiKey,
+                model = currentSettings.geminiModel,
+                endpointUrl = currentSettings.aiEndpointUrl,
+                style = currentSettings.translationStyle
+            )
+            result.fold(
+                onSuccess = { res ->
+                    overlayManager.showInlineTooltip(res.translatedText, bounds, targetLang)
+                },
+                onFailure = { err ->
+                    overlayManager.showInlineTooltip(err.localizedMessage ?: "Gagal menerjemahkan", bounds, targetLang)
                 }
             )
         }

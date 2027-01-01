@@ -31,7 +31,23 @@ object SupportedLanguages {
         LanguageItem("hi", "HI", "Hindi", "Hindi"),
         LanguageItem("ur", "UR", "Urdu", "Urdu", isRtl = true),
         LanguageItem("fa", "FA", "Persia", "Persian (Farsi)", isRtl = true),
-        LanguageItem("tl", "TL", "Tagalog", "Filipino (Tagalog)")
+        LanguageItem("tl", "TL", "Tagalog", "Filipino (Tagalog)"),
+        LanguageItem("pl", "PL", "Polandia", "Polish"),
+        LanguageItem("uk", "UK", "Ukraina", "Ukrainian"),
+        LanguageItem("el", "EL", "Yunani", "Greek"),
+        LanguageItem("sv", "SV", "Swedia", "Swedish"),
+        LanguageItem("no", "NO", "Norwegia", "Norwegian"),
+        LanguageItem("da", "DA", "Denmark", "Danish"),
+        LanguageItem("fi", "FI", "Finlandia", "Finnish"),
+        LanguageItem("cs", "CS", "Ceko", "Czech"),
+        LanguageItem("hu", "HU", "Hungaria", "Hungarian"),
+        LanguageItem("ro", "RO", "Rumania", "Romanian"),
+        LanguageItem("he", "HE", "Ibrani", "Hebrew", isRtl = true),
+        LanguageItem("bn", "BN", "Bengali", "Bengali"),
+        LanguageItem("ta", "TA", "Tamil", "Tamil"),
+        LanguageItem("my", "MY", "Myanmar", "Burmese (Myanmar)"),
+        LanguageItem("km", "KM", "Khmer", "Khmer (Cambodian)"),
+        LanguageItem("sw", "SW", "Swahili", "Swahili")
     )
 
     val regional: List<LanguageItem> = listOf(
