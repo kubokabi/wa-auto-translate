@@ -734,7 +734,9 @@ class FloatingOverlayManager(
                     setTextColor(textCol)
                     setPadding(dp(6), 0, 0, 0)
                 }
-                dismissPickerInternal()
+                if (!pickerForBubble) {
+                    dismissPickerInternal()
+                }
                 stopCapsulePulse()
             }
         }
