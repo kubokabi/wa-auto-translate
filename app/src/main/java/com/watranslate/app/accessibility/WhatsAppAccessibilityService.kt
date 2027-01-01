@@ -131,8 +131,15 @@ class WhatsAppAccessibilityService : AccessibilityService() {
         if (!isWaPackage) {
             // Ignore keyboard (Samsung Honeyboard, Gboard, IME) & SystemUI so opening keyboard NEVER hides overlay
             if (isSystemOrKeyboardPackage(pkg)) return
-            // Keep overlay visible ONLY if user is actively typing inside our own Mini AI Chat
-            if (pkg == packageName && overlayManager.isChatModeActive()) return
+            // Ignore our own overlay window events! Only hide if user actually opened ATrans MainActivity.
+            if (pkg == packageName) {
+                val cls = event.className?.toString().orEmpty()
+                if (cls.contains("MainActivity") && !overlayManager.isChatModeActive()) {
+                    isInWhatsApp = false
+                    overlayManager.hide()
+                }
+                return
+            }
 
             // Privacy-first: never read non-WhatsApp apps; immediately hide overlay on app switch
             if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {

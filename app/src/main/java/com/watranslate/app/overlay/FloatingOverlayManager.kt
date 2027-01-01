@@ -63,6 +63,7 @@ class FloatingOverlayManager(
     private lateinit var smartBullet: ImageView
     private var pulseAnimator: AnimatorSet? = null
     private var isPulsing = false
+    private var lastBulletMode = -1 // 0=idle, 1=typing, 2=translating
 
     // Expanded card views
     private lateinit var expandedCard: LinearLayout
@@ -475,26 +476,35 @@ class FloatingOverlayManager(
         smartBullet.visibility = if (isExpanded) View.GONE else View.VISIBLE
         expandedCard.visibility = if (isExpanded) View.VISIBLE else View.GONE
 
-        // Update 1-bullet active visual state & pulse trigger
+        // Update 1-bullet active visual state & pulse trigger ONLY when mode actually changes (0% flicker!)
         if (!isExpanded) {
-            when {
-                state.isTranslatingOutgoing -> {
-                    smartBullet.background = circleBg(Color.parseColor("#F59E0B"), Color.WHITE, dp(2))
-                    smartBullet.setColorFilter(Color.WHITE)
-                    startBulletPulse()
-                }
-                state.isTyping -> {
-                    smartBullet.background = circleBg(Color.parseColor("#00A884"), Color.WHITE, dp(2))
-                    smartBullet.setColorFilter(Color.WHITE)
-                    startBulletPulse()
-                }
-                else -> {
-                    smartBullet.background = circleBg(Color.parseColor("#111B21"), Color.parseColor("#00A884"), dp(2))
-                    smartBullet.setColorFilter(Color.parseColor("#00A884"))
-                    stopBulletPulse()
+            val mode = when {
+                state.isTranslatingOutgoing -> 2
+                state.isTyping -> 1
+                else -> 0
+            }
+            if (mode != lastBulletMode) {
+                lastBulletMode = mode
+                when (mode) {
+                    2 -> {
+                        smartBullet.background = circleBg(Color.parseColor("#F59E0B"), Color.WHITE, dp(2))
+                        smartBullet.setColorFilter(Color.WHITE)
+                        startBulletPulse()
+                    }
+                    1 -> {
+                        smartBullet.background = circleBg(Color.parseColor("#00A884"), Color.WHITE, dp(2))
+                        smartBullet.setColorFilter(Color.WHITE)
+                        startBulletPulse()
+                    }
+                    else -> {
+                        smartBullet.background = circleBg(Color.parseColor("#111B21"), Color.parseColor("#00A884"), dp(2))
+                        smartBullet.setColorFilter(Color.parseColor("#00A884"))
+                        stopBulletPulse()
+                    }
                 }
             }
         } else {
+            lastBulletMode = -1
             stopBulletPulse()
         }
 
