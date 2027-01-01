@@ -11,6 +11,7 @@ import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -111,8 +112,8 @@ class FloatingOverlayManager(
 
             applyTooltipTheme()
             tooltipTextView?.text = text
-            val screenWidth = context.resources.displayMetrics.widthPixels
-            val screenHeight = context.resources.displayMetrics.heightPixels
+            val screenWidth = getFullScreenWidth()
+            val screenHeight = getFullScreenHeight()
             val tooltipWidth = dp(284).coerceAtMost(screenWidth - dp(24))
 
             tooltipView?.measure(
@@ -363,13 +364,12 @@ class FloatingOverlayManager(
                 startCapsulePulse()
             }
             else -> {
-                // Idle (Neutral theme-aware capsule showing detected peer language, e.g. "AR" / "EN")
+                // Idle (Theme-aware clean capsule with thin 1dp green border for Drag & Drop translate)
                 val fill = if (dark) Color.parseColor("#1F2C34") else Color.WHITE
-                val stroke = if (dark) Color.parseColor("#475569") else Color.parseColor("#CBD5E1")
+                val greenStroke = Color.parseColor("#00A884")
                 val textCol = if (dark) Color.parseColor("#E9EDEF") else Color.parseColor("#0F172A")
-                val iconCol = if (dark) Color.parseColor("#94A3B8") else Color.parseColor("#475569")
-                pill.background = roundedBg(fill, dp(22).toFloat(), stroke, dp(1))
-                capsuleIcon?.setColorFilter(iconCol)
+                pill.background = roundedBg(fill, dp(22).toFloat(), greenStroke, dp(1))
+                capsuleIcon?.setColorFilter(greenStroke)
                 capsuleFromText?.visibility = View.GONE
                 capsuleArrowIcon?.visibility = View.GONE
                 capsuleToText?.apply {
@@ -454,11 +454,12 @@ class FloatingOverlayManager(
                             view.scaleY = 1.06f
                         }
                     }
-                    val screenWidth = context.resources.displayMetrics.widthPixels
-                    val screenHeight = context.resources.displayMetrics.heightPixels
+                    val screenWidth = getFullScreenWidth()
+                    val screenHeight = getFullScreenHeight()
                     val w = view.width.coerceAtLeast(dp(72))
+                    val h = view.height.coerceAtLeast(dp(36))
                     params.x = (initialX + dx).coerceIn(0, (screenWidth - w).coerceAtLeast(0))
-                    params.y = (initialY + dy).coerceIn(dp(48), (screenHeight - dp(84)).coerceAtLeast(dp(48)))
+                    params.y = (initialY + dy).coerceIn(dp(20), (screenHeight - h - dp(12)).coerceAtLeast(dp(20)))
                     if (isCapsuleAttached && capsuleView != null) {
                         try {
                             windowManager.updateViewLayout(capsuleView, params)
@@ -510,6 +511,22 @@ class FloatingOverlayManager(
         cornerRadius = radiusPx
         setColor(fillColor)
         setStroke(strokeWidthPx, strokeColor)
+    }
+
+    private fun getFullScreenWidth(): Int {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            windowManager.currentWindowMetrics.bounds.width()
+        } else {
+            context.resources.displayMetrics.widthPixels
+        }
+    }
+
+    private fun getFullScreenHeight(): Int {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            windowManager.currentWindowMetrics.bounds.height()
+        } else {
+            context.resources.displayMetrics.heightPixels
+        }
     }
 
     private fun dp(value: Int): Int =

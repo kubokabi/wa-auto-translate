@@ -22,6 +22,7 @@ import com.watranslate.app.ui.theme.WaTranslateTheme
 import com.watranslate.app.update.AppUpdater
 import com.watranslate.app.update.ReleaseInfo
 import com.watranslate.app.util.PermissionUtils
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -47,6 +48,8 @@ class MainActivity : ComponentActivity() {
                 var testSuccess by remember { mutableStateOf(false) }
                 var isSavingAi by remember { mutableStateOf(false) }
                 var saveSuccess by remember { mutableStateOf(false) }
+                var testResetJob by remember { mutableStateOf<Job?>(null) }
+                var saveResetJob by remember { mutableStateOf<Job?>(null) }
 
                 fun showMessage(msg: String) {
                     scope.launch {
@@ -178,10 +181,13 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onAiDraftChanged = {
+                        testResetJob?.cancel()
+                        saveResetJob?.cancel()
                         testSuccess = false
                         saveSuccess = false
                     },
                     onSaveAiConfig = { url, model, key ->
+                        saveResetJob?.cancel()
                         scope.launch {
                             isSavingAi = true
                             saveSuccess = false
@@ -192,9 +198,14 @@ class MainActivity : ComponentActivity() {
                             isSavingAi = false
                             saveSuccess = true
                             showMessage("Pengaturan AI tersimpan")
+                            saveResetJob = scope.launch {
+                                delay(2000L)
+                                saveSuccess = false
+                            }
                         }
                     },
                     onTestAiConfig = { url, model, key ->
+                        testResetJob?.cancel()
                         scope.launch {
                             isTestingAi = true
                             testSuccess = false
@@ -203,6 +214,10 @@ class MainActivity : ComponentActivity() {
                             res.fold(
                                 onSuccess = {
                                     testSuccess = true
+                                    testResetJob = scope.launch {
+                                        delay(2000L)
+                                        testSuccess = false
+                                    }
                                 },
                                 onFailure = {
                                     testSuccess = false
