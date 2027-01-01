@@ -45,23 +45,23 @@ jobs:
       - name: Prepare versioned APK filename
         run: |
           VERSION="1.0.${{ github.run_number }}"
-          cp app/build/outputs/apk/release/app-release.apk "wa-translate-v${VERSION}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "atrans-v${VERSION}.apk"
           echo "APP_VERSION=$VERSION" >> "$GITHUB_ENV"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: wa-translate-v${{ env.APP_VERSION }}-apk
-          path: wa-translate-v${{ env.APP_VERSION }}.apk
+          name: atrans-v${{ env.APP_VERSION }}-apk
+          path: atrans-v${{ env.APP_VERSION }}.apk
           retention-days: 30
 
       - name: Publish GitHub Release (for In-App Auto-Update)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.APP_VERSION }}
-          name: WA Translate v${{ env.APP_VERSION }}
+          name: ATrans v${{ env.APP_VERSION }}
           body: |
-            Build otomatis WA Translate v${{ env.APP_VERSION }}.
+            Build otomatis ATrans v${{ env.APP_VERSION }}.
             Dapat langsung di-update dari dalam aplikasi tanpa uninstall.
-          files: wa-translate-v${{ env.APP_VERSION }}.apk
+          files: atrans-v${{ env.APP_VERSION }}.apk
           make_latest: true

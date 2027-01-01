@@ -66,7 +66,7 @@ object AppUpdater {
             val request = Request.Builder()
                 .url(url)
                 .header("Accept", "application/vnd.github+json")
-                .header("User-Agent", "WA-Translate-Android")
+                .header("User-Agent", "ATrans-Android")
                 .build()
 
             client.newCall(request).execute().use { response ->
@@ -126,12 +126,12 @@ object AppUpdater {
     ): Result<File> = withContext(Dispatchers.IO) {
         try {
             val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-            val outFile = File(updatesDir, "wa-translate-update.apk")
+            val outFile = File(updatesDir, "atrans-update.apk")
             if (outFile.exists()) outFile.delete()
 
             val request = Request.Builder()
                 .url(downloadUrl)
-                .header("User-Agent", "WA-Translate-Android")
+                .header("User-Agent", "ATrans-Android")
                 .build()
 
             client.newCall(request).execute().use { response ->

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">WA Translate</string>
-    <string name="accessibility_service_label">WA Translate (Auto-Translate Chat)</string>
+    <string name="app_name">ATrans</string>
+    <string name="accessibility_service_label">ATrans (Auto-Translate Chat)</string>
     <string name="accessibility_service_description">Membaca teks chat WhatsApp di layar untuk menerjemahkan pesan masuk dan membantu menerjemahkan ketikan balasan kamu. 100% privat, lokal di perangkat, dan tidak pernah mengirim pesan otomatis.</string>
 </resources>

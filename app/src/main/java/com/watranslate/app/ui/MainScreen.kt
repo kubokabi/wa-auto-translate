@@ -103,7 +103,7 @@ fun MainScreen(
                         Spacer(Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = "WA Translate",
+                                text = "ATrans",
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
                                 style = MaterialTheme.typography.titleMedium
@@ -241,7 +241,7 @@ fun MainScreen(
                 )
                 HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
                 PermissionRow(
-                    title = "Layanan Aksesibilitas (WA Translate)",
+                    title = "Layanan Aksesibilitas (ATrans)",
                     subtitle = "Untuk membaca pesan masuk WA & mengisi hasil terjemahan ketikan.",
                     granted = hasAccessibilityPermission,
                     onClick = onOpenAccessibilitySettings
