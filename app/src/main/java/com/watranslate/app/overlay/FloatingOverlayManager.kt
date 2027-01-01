@@ -591,11 +591,11 @@ class FloatingOverlayManager(
     private fun startBulletPulse() {
         if (isPulsing || !::smartBullet.isInitialized) return
         isPulsing = true
-        val scaleX = ObjectAnimator.ofFloat(smartBullet, View.SCALE_X, 1f, 1.10f, 1f).apply {
+        val scaleX = ObjectAnimator.ofFloat(smartBullet, View.SCALE_X, 1f, 0.92f, 1f).apply {
             repeatCount = ValueAnimator.INFINITE
             duration = 950L
         }
-        val scaleY = ObjectAnimator.ofFloat(smartBullet, View.SCALE_Y, 1f, 1.10f, 1f).apply {
+        val scaleY = ObjectAnimator.ofFloat(smartBullet, View.SCALE_Y, 1f, 0.92f, 1f).apply {
             repeatCount = ValueAnimator.INFINITE
             duration = 950L
         }

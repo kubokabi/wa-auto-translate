@@ -133,10 +133,12 @@ class WhatsAppAccessibilityService : AccessibilityService() {
                 return
             }
 
-            // Privacy-first: never read non-WhatsApp apps; immediately hide overlay on app switch
+            // Privacy-first: never read non-WhatsApp apps; only hide if WhatsApp window is truly gone
             if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-                isInWhatsApp = false
-                overlayManager.hide()
+                if (findWhatsAppRoot() == null) {
+                    isInWhatsApp = false
+                    overlayManager.hide()
+                }
             }
             return
         }
