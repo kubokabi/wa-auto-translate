@@ -1,7 +1,7 @@
 package com.watranslate.app.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -51,12 +52,8 @@ import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
@@ -67,18 +64,22 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -89,6 +90,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -139,13 +141,13 @@ fun MainScreen(
     var apiKeyDraft by remember(settings.geminiApiKey) { mutableStateOf(settings.geminiApiKey) }
     var showApiKey by remember { mutableStateOf(false) }
     var chatDraft by remember { mutableStateOf("") }
-    // null = closed, "native" = pick user native lang, "target" = pick default peer target lang
     var langPickerMode by remember { mutableStateOf<String?>(null) }
 
+    // Big Tech Ergonomic Modal Bottom Sheet for Language Selection (1-hand friendly)
     if (langPickerMode != null) {
         val isNative = langPickerMode == "native"
-        LanguagePickerDialog(
-            title = if (isNative) "Pilih Bahasa Saya" else "Pilih Bahasa Target",
+        LanguagePickerBottomSheet(
+            title = if (isNative) "Bahasa Saya" else "Bahasa Target",
             currentCode = if (isNative) settings.nativeLanguage else settings.defaultTargetLanguage,
             onSelect = { code ->
                 if (isNative) onSelectNativeLanguage(code) else onSelectDefaultTargetLanguage(code)
@@ -155,32 +157,36 @@ fun MainScreen(
         )
     }
 
-    // Center dialog popup so top-right Update icon works visibly on EVERY tab & scroll position
     if (showUpdateDialog && availableUpdate != null) {
         AlertDialog(
             onDismissRequest = { if (updateDownloadProgress == null) onDismissUpdateDialog() },
+            shape = RoundedCornerShape(24.dp),
             icon = {
-                Icon(
-                    imageVector = Icons.Rounded.SystemUpdate,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
+                TonalIconBadge(
+                    icon = Icons.Rounded.SystemUpdate,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    iconTint = MaterialTheme.colorScheme.primary
                 )
             },
-            title = { Text("Update v${availableUpdate.versionName}") },
+            title = { Text("Update v${availableUpdate.versionName}", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = availableUpdate.changelog,
-                        style = MaterialTheme.typography.bodySmall
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     if (updateDownloadProgress != null) {
                         LinearProgressIndicator(
                             progress = { updateDownloadProgress / 100f },
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(4.dp))
                         )
                         Text(
-                            text = "Mengunduh... $updateDownloadProgress%",
-                            style = MaterialTheme.typography.labelSmall
+                            text = "Mengunduh $updateDownloadProgress%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
@@ -188,9 +194,10 @@ fun MainScreen(
             confirmButton = {
                 Button(
                     onClick = { onInstallUpdate(availableUpdate) },
-                    enabled = updateDownloadProgress == null
+                    enabled = updateDownloadProgress == null,
+                    shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text("Update Sekarang")
+                    Text("Update")
                 }
             },
             dismissButton = {
@@ -204,27 +211,39 @@ fun MainScreen(
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
+            // Seamless Big Tech TopAppBar blending cleanly with canvas
             TopAppBar(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.Translate,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(Modifier.width(10.dp))
+                        if (selectedTab == 0) {
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Translate,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
+                        }
                         Text(
                             text = when (selectedTab) {
                                 1 -> "AI Chat"
                                 2 -> "Pengaturan"
                                 else -> "ATrans"
                             },
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.onBackground,
                             fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.titleMedium
+                            style = MaterialTheme.typography.titleLarge
                         )
                     }
                 },
@@ -234,12 +253,12 @@ fun MainScreen(
                             Icon(
                                 imageVector = Icons.Rounded.DeleteOutline,
                                 contentDescription = "Hapus Riwayat",
-                                tint = Color.White
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     } else if (isCheckingUpdate) {
                         CircularProgressIndicator(
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.primary,
                             strokeWidth = 2.dp,
                             modifier = Modifier
                                 .padding(end = 14.dp)
@@ -250,41 +269,54 @@ fun MainScreen(
                             Icon(
                                 imageVector = Icons.Rounded.SystemUpdate,
                                 contentDescription = "Cek Update",
-                                tint = Color.White
+                                tint = MaterialTheme.colorScheme.primary
                             )
                         }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color(0xFF075E54)
+                    containerColor = MaterialTheme.colorScheme.background
                 )
             )
         },
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+            NavigationBar(
+                containerColor = MaterialTheme.colorScheme.surface,
+                tonalElevation = 0.dp
+            ) {
+                val navColors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 NavigationBarItem(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
                     icon = { Icon(Icons.Rounded.Home, contentDescription = "Beranda") },
-                    label = { Text("Beranda") }
+                    label = { Text("Beranda") },
+                    colors = navColors
                 )
                 NavigationBarItem(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
                     icon = { Icon(Icons.Rounded.Forum, contentDescription = "AI Chat") },
-                    label = { Text("AI Chat") }
+                    label = { Text("AI Chat") },
+                    colors = navColors
                 )
                 NavigationBarItem(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
                     icon = { Icon(Icons.Rounded.Tune, contentDescription = "Pengaturan") },
-                    label = { Text("Pengaturan") }
+                    label = { Text("Pengaturan") },
+                    colors = navColors
                 )
             }
         }
     ) { innerPadding ->
         if (selectedTab == 1) {
-            // ================= TAB 2: AI CHAT (LOCAL PERSISTENT) =================
+            // ================= TAB 2: AI CHAT =================
             val listState = rememberLazyListState()
             LaunchedEffect(chatMessages.size) {
                 if (chatMessages.isNotEmpty()) {
@@ -306,15 +338,22 @@ fun MainScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(36.dp)
+                            TonalIconBadge(
+                                icon = Icons.Rounded.AutoAwesome,
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                iconTint = MaterialTheme.colorScheme.primary,
+                                size = 52
                             )
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(12.dp))
                             Text(
-                                text = "Riwayat chat tersimpan lokal di HP",
+                                text = "Tanya AI apa saja",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = "Riwayat tersimpan lokal di perangkat",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -327,25 +366,27 @@ fun MainScreen(
                             .weight(1f)
                             .fillMaxWidth(),
                         contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         items(chatMessages, key = { it.id }) { msg ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = if (msg.isUser) Arrangement.End else Arrangement.Start
                             ) {
-                                Card(
-                                    shape = RoundedCornerShape(14.dp),
-                                    colors = CardDefaults.cardColors(
-                                        containerColor = if (msg.isUser) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
+                                Surface(
+                                    shape = RoundedCornerShape(
+                                        topStart = 18.dp,
+                                        topEnd = 18.dp,
+                                        bottomStart = if (msg.isUser) 18.dp else 4.dp,
+                                        bottomEnd = if (msg.isUser) 4.dp else 18.dp
                                     ),
-                                    border = if (msg.isUser) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                    modifier = Modifier.fillMaxWidth(0.86f)
+                                    color = if (msg.isUser) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                                    modifier = Modifier.fillMaxWidth(0.84f)
                                 ) {
                                     Column(modifier = Modifier.padding(12.dp)) {
                                         Text(
                                             text = msg.text,
-                                            color = if (msg.isUser) Color.White else MaterialTheme.colorScheme.onSurface,
+                                            color = if (msg.isUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                                             style = MaterialTheme.typography.bodyMedium
                                         )
                                         if (!msg.isUser) {
@@ -361,7 +402,7 @@ fun MainScreen(
                                                         imageVector = Icons.Rounded.ContentCopy,
                                                         contentDescription = "Salin",
                                                         tint = MaterialTheme.colorScheme.primary,
-                                                        modifier = Modifier.size(16.dp)
+                                                        modifier = Modifier.size(15.dp)
                                                     )
                                                 }
                                             }
@@ -396,6 +437,7 @@ fun MainScreen(
                         value = chatDraft,
                         onValueChange = { chatDraft = it },
                         placeholder = { Text("Tanya AI...") },
+                        shape = RoundedCornerShape(24.dp),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -416,7 +458,7 @@ fun MainScreen(
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.Send,
                             contentDescription = "Kirim",
-                            tint = Color.White
+                            tint = MaterialTheme.colorScheme.onPrimary
                         )
                     }
                 }
@@ -431,16 +473,16 @@ fun MainScreen(
                 .background(MaterialTheme.colorScheme.background)
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             if (availableUpdate != null) {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                    shape = RoundedCornerShape(14.dp),
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
+                    Column(modifier = Modifier.padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Rounded.SystemUpdate,
@@ -460,11 +502,14 @@ fun MainScreen(
                         if (updateDownloadProgress != null) {
                             LinearProgressIndicator(
                                 progress = { updateDownloadProgress / 100f },
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(4.dp))
                             )
                         } else {
                             Button(
                                 onClick = { onInstallUpdate(availableUpdate) },
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -478,13 +523,15 @@ fun MainScreen(
 
             if (selectedTab == 0) {
                 if (settings.geminiApiKey.isBlank()) {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { selectedTab = 2 }
                     ) {
                         Row(
-                            modifier = Modifier.padding(12.dp),
+                            modifier = Modifier.padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -495,343 +542,490 @@ fun MainScreen(
                                     tint = MaterialTheme.colorScheme.onTertiaryContainer,
                                     modifier = Modifier.size(20.dp)
                                 )
-                                Spacer(Modifier.width(8.dp))
+                                Spacer(Modifier.width(10.dp))
                                 Text(
                                     text = "Isi API Key di Pengaturan",
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onTertiaryContainer
                                 )
                             }
-                            OutlinedButton(onClick = { selectedTab = 2 }) {
-                                Text("Atur")
-                            }
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
                         }
                     }
                 }
 
-                CleanCard {
-                    SwitchRow(
+                // Group 1: Kontrol Utama (Borderless Big Tech Surface)
+                SectionLabel("KONTROL")
+                TonalGroupCard {
+                    BigTechSwitchRow(
                         icon = Icons.Rounded.Translate,
                         title = "Layanan ATrans",
+                        subtitle = if (settings.isEnabled && hasAccessibilityPermission) "Aktif di WhatsApp" else "Mati (aman untuk m-banking)",
                         checked = settings.isEnabled && hasAccessibilityPermission,
                         onCheckedChange = onToggleEnabled
                     )
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                    SwitchRow(
+                    SubtleDivider()
+                    BigTechSwitchRow(
                         icon = Icons.Rounded.Keyboard,
                         title = "Hanya saat mengetik",
+                        subtitle = "Bullet muncul otomatis saat mengetik",
                         checked = settings.showOnlyWhenTyping,
                         onCheckedChange = onToggleOnlyWhenTyping
                     )
                 }
 
-                CleanCard(icon = Icons.Rounded.Layers, title = "Izin") {
-                    PermissionItemRow(
+                // Group 2: Izin
+                SectionLabel("IZIN SISTEM")
+                TonalGroupCard {
+                    BigTechPermissionRow(
                         icon = Icons.Rounded.Layers,
                         title = "Overlay",
                         granted = hasOverlayPermission,
                         onClick = onOpenOverlaySettings
                     )
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                    PermissionItemRow(
+                    SubtleDivider()
+                    BigTechPermissionRow(
                         icon = Icons.Rounded.AccessibilityNew,
                         title = "Aksesibilitas",
                         granted = hasAccessibilityPermission,
                         onClick = onOpenAccessibilitySettings
                     )
                     if (!hasAccessibilityPermission) {
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedButton(
-                            onClick = onOpenAppInfoSettings,
-                            modifier = Modifier.fillMaxWidth()
+                        SubtleDivider()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onOpenAppInfoSettings() }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Icon(Icons.Rounded.Info, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Info Aplikasi")
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TonalIconBadge(
+                                    icon = Icons.Rounded.Info,
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    iconTint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                Text(
+                                    text = "Info Aplikasi",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
 
-                CleanCard(icon = Icons.Rounded.Language, title = "Bahasa (Dunia & Daerah)") {
-                    LanguageSelectorRow(
-                        label = "Bahasa Saya",
+                // Group 3: Bahasa (Dunia & Daerah)
+                SectionLabel("BAHASA")
+                TonalGroupCard {
+                    BigTechNavRow(
+                        icon = Icons.Rounded.Language,
+                        title = "Bahasa Saya",
                         value = SupportedLanguages.label(settings.nativeLanguage),
                         onClick = { langPickerMode = "native" }
                     )
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                    LanguageSelectorRow(
-                        label = "Target Default",
+                    SubtleDivider()
+                    BigTechNavRow(
+                        icon = Icons.Rounded.Translate,
+                        title = "Target Default",
                         value = SupportedLanguages.label(settings.defaultTargetLanguage),
                         onClick = { langPickerMode = "target" }
                     )
                 }
 
-                CleanCard(icon = Icons.Rounded.HelpOutline, title = "Cara Pakai") {
-                    GuideStepRow(Icons.Rounded.Layers, "1. Aktifkan izin Overlay & Aksesibilitas.")
-                    Spacer(Modifier.height(6.dp))
-                    GuideStepRow(Icons.Rounded.Key, "2. Pilih provider AI & simpan API Key di Pengaturan.")
-                    Spacer(Modifier.height(6.dp))
-                    GuideStepRow(Icons.Rounded.TouchApp, "3. Di WA, tap ikon AT untuk pilih pesan & Saran Balas.")
-                    Spacer(Modifier.height(6.dp))
-                    GuideStepRow(Icons.Rounded.Forum, "4. Tap ikon Chat di overlay untuk tanya AI (tersimpan lokal).")
+                // Group 4: Cara Pakai
+                SectionLabel("CARA PAKAI")
+                TonalGroupCard {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        GuideStepRow(Icons.Rounded.Layers, "Aktifkan Overlay & Aksesibilitas di atas.")
+                        GuideStepRow(Icons.Rounded.Key, "Isi API Key di tab Pengaturan lalu Simpan.")
+                        GuideStepRow(Icons.Rounded.TouchApp, "Di WA, tap bullet untuk baca pesan & Saran Balas.")
+                        GuideStepRow(Icons.Rounded.Keyboard, "Saat mengetik, bullet jadi hijau — tap 1x untuk translate.")
+                    }
                 }
             } else {
-                // ================= TAB 3: PENGATURAN (UNIVERSAL ALL-API) =================
-                CleanCard(icon = Icons.Rounded.AutoAwesome, title = "Provider AI (All API)") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "Preset Cepat",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        IconButton(
-                            onClick = {
-                                endpointDraft = GeminiTranslationEngine.DEFAULT_ENDPOINT_URL
-                                modelDraft = GeminiTranslationEngine.DEFAULT_MODEL
-                            },
-                            modifier = Modifier.size(28.dp)
+                // ================= TAB 3: PENGATURAN =================
+                SectionLabel("PROVIDER AI (ALL API)")
+                TonalGroupCard {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.RestartAlt,
-                                contentDescription = "Reset Default",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
+                            Text(
+                                text = "Preset Cepat",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        }
-                    }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        GeminiTranslationEngine.PROVIDER_PRESETS.forEach { preset ->
-                            FilterChip(
-                                selected = endpointDraft.equals(preset.endpointUrl, ignoreCase = true),
+                            IconButton(
                                 onClick = {
-                                    endpointDraft = preset.endpointUrl
-                                    modelDraft = preset.defaultModel
+                                    endpointDraft = GeminiTranslationEngine.DEFAULT_ENDPOINT_URL
+                                    modelDraft = GeminiTranslationEngine.DEFAULT_MODEL
                                 },
-                                label = { Text(preset.name) }
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = endpointDraft,
-                        onValueChange = { endpointDraft = it },
-                        label = { Text("Endpoint URL") },
-                        leadingIcon = { Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = modelDraft,
-                        onValueChange = { modelDraft = it },
-                        label = { Text("Model") },
-                        leadingIcon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = apiKeyDraft,
-                        onValueChange = { apiKeyDraft = it },
-                        label = { Text("API Key") },
-                        leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                        visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailingIcon = {
-                            IconButton(onClick = { showApiKey = !showApiKey }) {
+                                modifier = Modifier.size(28.dp)
+                            ) {
                                 Icon(
-                                    imageVector = if (showApiKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                    contentDescription = null
+                                    imageVector = Icons.Rounded.RestartAlt,
+                                    contentDescription = "Reset Default",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
-                        },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = { onTestAiConfig(endpointDraft, modelDraft, apiKeyDraft) },
-                            enabled = !isTestingAi && apiKeyDraft.isNotBlank(),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            if (isTestingAi) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                            } else {
-                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Tes")
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            GeminiTranslationEngine.PROVIDER_PRESETS.forEach { preset ->
+                                FilterChip(
+                                    selected = endpointDraft.equals(preset.endpointUrl, ignoreCase = true),
+                                    onClick = {
+                                        endpointDraft = preset.endpointUrl
+                                        modelDraft = preset.defaultModel
+                                    },
+                                    label = { Text(preset.name) }
+                                )
                             }
                         }
-                        Button(
-                            onClick = { onSaveAiConfig(endpointDraft, modelDraft, apiKeyDraft) },
-                            enabled = apiKeyDraft.isNotBlank(),
-                            modifier = Modifier.weight(1f)
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedTextField(
+                            value = endpointDraft,
+                            onValueChange = { endpointDraft = it },
+                            label = { Text("Endpoint URL") },
+                            leadingIcon = { Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            shape = RoundedCornerShape(14.dp),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedTextField(
+                            value = modelDraft,
+                            onValueChange = { modelDraft = it },
+                            label = { Text("Model") },
+                            leadingIcon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            shape = RoundedCornerShape(14.dp),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedTextField(
+                            value = apiKeyDraft,
+                            onValueChange = { apiKeyDraft = it },
+                            label = { Text("API Key") },
+                            leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(onClick = { showApiKey = !showApiKey }) {
+                                    Icon(
+                                        imageVector = if (showApiKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                        contentDescription = null
+                                    )
+                                }
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Simpan")
+                            OutlinedButton(
+                                onClick = { onTestAiConfig(endpointDraft, modelDraft, apiKeyDraft) },
+                                enabled = !isTestingAi && apiKeyDraft.isNotBlank(),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                if (isTestingAi) {
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Tes")
+                                }
+                            }
+                            Button(
+                                onClick = { onSaveAiConfig(endpointDraft, modelDraft, apiKeyDraft) },
+                                enabled = apiKeyDraft.isNotBlank(),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Simpan")
+                            }
                         }
                     }
                 }
 
-                CleanCard(icon = Icons.Rounded.Translate, title = "Gaya Terjemahan") {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionLabel("GAYA TERJEMAHAN NATIVE")
+                TonalGroupCard {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         FilterChip(
                             selected = settings.translationStyle != "polite",
                             onClick = { onSelectTranslationStyle("factual") },
-                            label = { Text("Faktual (Apa Adanya)") }
+                            label = { Text("Native Faktual") },
+                            modifier = Modifier.weight(1f)
                         )
                         FilterChip(
                             selected = settings.translationStyle == "polite",
                             onClick = { onSelectTranslationStyle("polite") },
-                            label = { Text("Sopan") }
+                            label = { Text("Native Sopan") },
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
 
-                CleanCard(icon = Icons.Rounded.SystemUpdate, title = "Aplikasi") {
+                SectionLabel("APLIKASI")
+                TonalGroupCard {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !isCheckingUpdate) { onCheckUpdate() }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            text = "ATrans v$currentVersion",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        OutlinedButton(
-                            onClick = onCheckUpdate,
-                            enabled = !isCheckingUpdate
-                        ) {
-                            Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Cek Update")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TonalIconBadge(
+                                icon = Icons.Rounded.SystemUpdate,
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                iconTint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = "Cek Update",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "ATrans v$currentVersion",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CleanCard(
-    icon: ImageVector? = null,
-    title: String? = null,
-    content: @Composable () -> Unit
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            if (title != null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (icon != null) {
                         Icon(
-                            imageVector = icon,
+                            imageVector = Icons.Rounded.ChevronRight,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Spacer(Modifier.width(8.dp))
                     }
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
                 }
-                Spacer(Modifier.height(10.dp))
             }
-            content()
+            Spacer(Modifier.height(12.dp))
         }
     }
 }
 
 @Composable
-private fun SwitchRow(
+private fun SectionLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 6.dp, top = 2.dp)
+    )
+}
+
+@Composable
+private fun TonalGroupCard(content: @Composable () -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp
+    ) {
+        Column { content() }
+    }
+}
+
+@Composable
+private fun SubtleDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(start = 64.dp, end = 16.dp),
+        color = MaterialTheme.colorScheme.outlineVariant
+    )
+}
+
+@Composable
+private fun TonalIconBadge(
+    icon: ImageVector,
+    containerColor: Color,
+    iconTint: Color,
+    size: Int = 36
+) {
+    Box(
+        modifier = Modifier
+            .size(size.dp)
+            .clip(CircleShape)
+            .background(containerColor),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size((size * 0.54f).dp)
+        )
+    }
+}
+
+@Composable
+private fun BigTechSwitchRow(
     icon: ImageVector,
     title: String,
+    subtitle: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp)
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+            TonalIconBadge(
+                icon = icon,
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                iconTint = MaterialTheme.colorScheme.primary
             )
-            Spacer(Modifier.width(10.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold
-            )
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
+        Spacer(Modifier.width(8.dp))
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
 @Composable
-private fun PermissionItemRow(
+private fun BigTechPermissionRow(
     icon: ImageVector,
     title: String,
     granted: Boolean,
     onClick: () -> Unit
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = !granted) { onClick() }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (granted) Color(0xFF15803D) else Color(0xFFD97706),
-                modifier = Modifier.size(20.dp)
+            TonalIconBadge(
+                icon = icon,
+                containerColor = if (granted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.tertiaryContainer,
+                iconTint = if (granted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onTertiaryContainer
             )
-            Spacer(Modifier.width(10.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium
-            )
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = if (granted) "Aktif" else "Ketuk untuk aktifkan",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (granted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
         if (granted) {
             Icon(
                 imageVector = Icons.Rounded.CheckCircle,
                 contentDescription = "Aktif",
-                tint = Color(0xFF15803D),
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(22.dp)
             )
         } else {
-            OutlinedButton(onClick = onClick) {
-                Icon(Icons.Rounded.WarningAmber, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Aktifkan")
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun BigTechNavRow(
+    icon: ImageVector,
+    title: String,
+    value: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+            TonalIconBadge(
+                icon = icon,
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                iconTint = MaterialTheme.colorScheme.primary
+            )
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
             }
         }
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
@@ -847,10 +1041,10 @@ private fun GuideStepRow(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.secondary,
+            tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(18.dp)
         )
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(12.dp))
         Text(
             text = text,
             style = MaterialTheme.typography.bodySmall,
@@ -859,45 +1053,15 @@ private fun GuideStepRow(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun LanguageSelectorRow(
-    label: String,
-    value: String,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-        OutlinedButton(onClick = onClick) {
-            Text("Ubah")
-            Spacer(Modifier.width(2.dp))
-            Icon(Icons.Rounded.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp))
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun LanguagePickerDialog(
+private fun LanguagePickerBottomSheet(
     title: String,
     currentCode: String,
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var query by remember { mutableStateOf("") }
     val q = query.trim().lowercase()
     val filteredWorld = SupportedLanguages.world.filter {
@@ -907,79 +1071,83 @@ private fun LanguagePickerDialog(
         q.isEmpty() || it.nameId.lowercase().contains(q) || it.code.lowercase().contains(q) || it.promptName.lowercase().contains(q)
     }
 
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) },
-        text = {
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("Cari atau ketik bahasa apa saja...") },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                shape = RoundedCornerShape(14.dp),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (q.length >= 2) {
+                Button(
+                    onClick = { onSelect(query.trim()) },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Pakai: \"${query.trim()}\"")
+                }
+            }
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(360.dp),
+                    .height(340.dp)
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = { Text("Cari atau ketik bahasa apa saja...") },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (q.length >= 2) {
-                    Button(
-                        onClick = { onSelect(query.trim()) },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Pakai: \"${query.trim()}\"")
-                    }
-                }
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (filteredWorld.isNotEmpty()) {
-                        Text(
-                            text = "Bahasa Dunia",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            filteredWorld.forEach { lang ->
-                                FilterChip(
-                                    selected = currentCode.equals(lang.code, ignoreCase = true),
-                                    onClick = { onSelect(lang.code) },
-                                    label = { Text(lang.nameId) }
-                                )
-                            }
-                        }
-                    }
-                    if (filteredRegional.isNotEmpty()) {
-                        Text(
-                            text = "Bahasa Daerah Indonesia",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            filteredRegional.forEach { lang ->
-                                FilterChip(
-                                    selected = currentCode.equals(lang.code, ignoreCase = true),
-                                    onClick = { onSelect(lang.code) },
-                                    label = { Text(lang.nameId) }
-                                )
-                            }
+                if (filteredWorld.isNotEmpty()) {
+                    Text(
+                        text = "BAHASA DUNIA",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        filteredWorld.forEach { lang ->
+                            FilterChip(
+                                selected = currentCode.equals(lang.code, ignoreCase = true),
+                                onClick = { onSelect(lang.code) },
+                                label = { Text(lang.nameId) }
+                            )
                         }
                     }
                 }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Tutup")
+                if (filteredRegional.isNotEmpty()) {
+                    Text(
+                        text = "BAHASA DAERAH INDONESIA",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        filteredRegional.forEach { lang ->
+                            FilterChip(
+                                selected = currentCode.equals(lang.code, ignoreCase = true),
+                                onClick = { onSelect(lang.code) },
+                                label = { Text(lang.nameId) }
+                            )
+                        }
+                    }
+                }
             }
         }
-    )
+    }
 }

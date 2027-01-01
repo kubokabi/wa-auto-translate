@@ -53,20 +53,20 @@ class GeminiTranslationEngine {
         }
         val targetName = englishLanguageName(targetLang)
         val styleRule = if (style == "polite") {
-            "Rewrite into a polite, respectful, and courteous tone. Automatically remove or soften any profanity, swear words, or harsh slang into polite expressions while keeping the core intent clear."
+            "Write like a polite, respectful native speaker of $targetName chatting on WhatsApp. Use authentic, natural native phrasing (never stiff word-for-word translation) and automatically soften any profanity or harsh slang while preserving the core message."
         } else {
-            "Translate strictly, literally, and faithfully according to the exact meaning and tone of the original text. Do NOT soften, censor, exaggerate, or invent words."
+            "Write like an authentic native speaker of $targetName chatting on WhatsApp — use natural, idiomatic native phrasing rather than robotic word-for-word translation, while staying 100% faithful to the exact factual meaning, numbers, names, and original tone. Do NOT soften, censor, or invent words."
         }
         val prompt = """
-            You are a strict, factual translator.
+            You are a native-level, factual WhatsApp translator.
             Task:
-            1. Detect the 2-letter ISO-639-1 language code of the input message.
-            2. Translate the input message into $targetName.
+            1. Detect the ISO-639-1 language code of the input message.
+            2. Translate the input message into natural, native $targetName.
             $styleRule
             CRITICAL RULE: The TEXT line MUST be written strictly in $targetName. NEVER paraphrase in the input language or output Arabic script when translating to Indonesian.
             Reply in EXACTLY two lines:
-            LANG:<2-letter-code>
-            TEXT:<translation strictly in $targetName>
+            LANG:<language-code>
+            TEXT:<native translation strictly in $targetName>
 
             Input message:
             $text
@@ -113,11 +113,11 @@ class GeminiTranslationEngine {
         val srcName = englishLanguageName(sourceLang)
         val tgtName = englishLanguageName(targetLang)
         val styleRule = if (style == "polite") {
-            "Rewrite into a polite, respectful, and courteous tone. Automatically remove or soften any profanity, swear words, or harsh slang into polite expressions safe to send to anyone, while keeping the core message clear."
+            "Write like a polite, courteous native speaker of $tgtName chatting on WhatsApp. Use authentic native phrasing and automatically remove or soften any profanity or harsh slang while keeping the core message clear."
         } else {
-            "Translate strictly and faithfully based on the exact meaning and tone of the original text. Do NOT invent greetings, do NOT soften casual interjections (e.g. 'woi' means 'hey' / 'يا هي', NEVER 'welcome'), and keep all numbers and facts exact."
+            "Write like a true native speaker of $tgtName chatting on WhatsApp — use natural, authentic native phrasing rather than robotic literal translation, while staying 100% faithful to the exact meaning, tone, numbers, and facts. Do NOT invent greetings and do NOT soften casual interjections (e.g. 'woi' means a casual 'hey' / 'يا هي', NEVER 'welcome')."
         }
-        val prompt = "Translate this WhatsApp message from $srcName to $tgtName. $styleRule " +
+        val prompt = "Translate this WhatsApp message from $srcName to native $tgtName. $styleRule " +
             "Output ONLY the $tgtName translation with no quotes or extra notes:\n\n$text"
 
         callSinglePrompt(prompt, apiKey, model, endpointUrl)
