@@ -61,9 +61,7 @@ object WhatsAppNodeParser {
             return ParsedWhatsAppScreen(false, "", emptyList(), emptyList(), emptyList(), "")
         }
 
-        val rawInputText = inputNode?.text?.toString().orEmpty()
-        val inputHint = inputNode?.hintText?.toString().orEmpty()
-        val cleanInput = if (rawInputText.equals(inputHint, ignoreCase = true)) "" else rawInputText
+        val cleanInput = extractCleanInputText(inputNode)
 
         val parsedNodes = extractVisibleMessages(root, chatTitle, cleanInput, screenWidthPx)
         val allTexts = parsedNodes.map { it.text }
@@ -114,6 +112,35 @@ object WhatsAppNodeParser {
             }
         }
         return null
+    }
+
+    private val knownInputPlaceholders = setOf(
+        "ketik pesan",
+        "pesan",
+        "message",
+        "type a message",
+        "write a message",
+        "tambah keterangan",
+        "add a caption",
+        "caption",
+        "مراسلة",
+        "اكتب رسالة"
+    )
+
+    /**
+     * Safely extracts ONLY real user-typed text from WhatsApp's input box.
+     * Uses Android API 26+ isShowingHintText + hint comparison + known WA placeholder filter
+     * so empty "Ketik pesan" / "Message" boxes are NEVER treated as user input!
+     */
+    fun extractCleanInputText(inputNode: AccessibilityNodeInfo?): String {
+        if (inputNode == null) return ""
+        if (inputNode.isShowingHintText) return ""
+        val raw = inputNode.text?.toString()?.trim().orEmpty()
+        if (raw.isEmpty()) return ""
+        val hint = inputNode.hintText?.toString()?.trim().orEmpty()
+        if (hint.isNotEmpty() && raw.equals(hint, ignoreCase = true)) return ""
+        if (raw.lowercase() in knownInputPlaceholders) return ""
+        return raw
     }
 
     fun findInputNode(root: AccessibilityNodeInfo?): AccessibilityNodeInfo? {

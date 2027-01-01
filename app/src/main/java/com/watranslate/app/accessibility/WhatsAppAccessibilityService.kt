@@ -328,10 +328,10 @@ class WhatsAppAccessibilityService : AccessibilityService() {
     private fun handleTranslateOutgoing() {
         val root = findWhatsAppRoot() ?: return
         val inputNode = WhatsAppNodeParser.findInputNode(root)
-        val draft = inputNode?.text?.toString()?.trim().orEmpty()
+        val draft = WhatsAppNodeParser.extractCleanInputText(inputNode)
 
         if (draft.isEmpty()) {
-            overlayManager.showInlineTooltip("Ketik pesan dulu, atau seret bullet ke bubble chat WA", null)
+            overlayManager.updateState { it.copy(isTyping = false) }
             return
         }
 
