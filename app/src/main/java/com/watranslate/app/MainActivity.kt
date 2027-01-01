@@ -18,12 +18,14 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.watranslate.app.accessibility.WhatsAppAccessibilityService
 import com.watranslate.app.data.UserSettings
 import com.watranslate.app.ui.MainScreen
 import com.watranslate.app.ui.theme.WaTranslateTheme
 import com.watranslate.app.update.AppUpdater
 import com.watranslate.app.update.ReleaseInfo
 import com.watranslate.app.util.PermissionUtils
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -111,7 +113,29 @@ class MainActivity : ComponentActivity() {
                     isTestingAi = isTestingAi,
                     snackbarHostState = snackbarHostState,
                     onToggleEnabled = { enabled ->
-                        scope.launch { app.preferencesRepository.setEnabled(enabled) }
+                        scope.launch {
+                            app.preferencesRepository.setEnabled(enabled)
+                            if (!enabled) {
+                                val disabled = WhatsAppAccessibilityService.disableServiceNow()
+                                delay(250L)
+                                hasAccessibility = PermissionUtils.isAccessibilityServiceEnabled(this@MainActivity)
+                                showMessage(
+                                    if (disabled || !hasAccessibility) {
+                                        "ATrans & Aksesibilitas mati (aman untuk m-banking)"
+                                    } else {
+                                        "Layanan ATrans dimatikan"
+                                    }
+                                )
+                            } else {
+                                hasAccessibility = PermissionUtils.isAccessibilityServiceEnabled(this@MainActivity)
+                                if (!hasAccessibility) {
+                                    showMessage("Geser ON Aksesibilitas ATrans")
+                                    PermissionUtils.openAccessibilitySettings(this@MainActivity)
+                                } else {
+                                    showMessage("Layanan ATrans aktif")
+                                }
+                            }
+                        }
                     },
                     onToggleOnlyWhenTyping = { onlyTyping ->
                         scope.launch { app.preferencesRepository.setShowOnlyWhenTyping(onlyTyping) }

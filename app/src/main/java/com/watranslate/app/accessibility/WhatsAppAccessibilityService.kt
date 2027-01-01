@@ -45,8 +45,32 @@ class WhatsAppAccessibilityService : AccessibilityService() {
     private val app: WaTranslateApp
         get() = application as WaTranslateApp
 
+    companion object {
+        @Volatile
+        private var activeInstance: WhatsAppAccessibilityService? = null
+
+        /**
+         * Officially disables the AccessibilityService via Android API 24+ disableSelf()
+         * so banking apps (BCA, Mandiri, BRImo, etc.) open normally without going to Settings.
+         */
+        fun disableServiceNow(): Boolean {
+            val svc = activeInstance ?: return false
+            return try {
+                if (svc::overlayManager.isInitialized) {
+                    svc.overlayManager.destroy()
+                }
+                svc.disableSelf()
+                activeInstance = null
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
+        activeInstance = this
         overlayManager = FloatingOverlayManager(
             context = this,
             onOpenPanelClick = { loadSelectableMessages() },
@@ -177,6 +201,9 @@ class WhatsAppAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         super.onDestroy()
+        if (activeInstance === this) {
+            activeInstance = null
+        }
         uiCheckJob?.cancel()
         if (::overlayManager.isInitialized) {
             overlayManager.destroy()

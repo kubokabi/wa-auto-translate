@@ -515,7 +515,7 @@ fun MainScreen(
                     SwitchRow(
                         icon = Icons.Rounded.Translate,
                         title = "Layanan ATrans",
-                        checked = settings.isEnabled,
+                        checked = settings.isEnabled && hasAccessibilityPermission,
                         onCheckedChange = onToggleEnabled
                     )
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = Color(0xFFEDF1EF))
