@@ -206,7 +206,8 @@ class WhatsAppAccessibilityService : AccessibilityService() {
                 text = item.originalText,
                 targetLang = nativeLang,
                 apiKey = currentSettings.geminiApiKey,
-                model = currentSettings.geminiModel
+                model = currentSettings.geminiModel,
+                endpointUrl = currentSettings.aiEndpointUrl
             )
 
             result.fold(
@@ -270,7 +271,8 @@ class WhatsAppAccessibilityService : AccessibilityService() {
                 sourceLang = sourceLang,
                 targetLang = targetLang,
                 apiKey = currentSettings.geminiApiKey,
-                model = currentSettings.geminiModel
+                model = currentSettings.geminiModel,
+                endpointUrl = currentSettings.aiEndpointUrl
             )
 
             result.onSuccess { translated ->

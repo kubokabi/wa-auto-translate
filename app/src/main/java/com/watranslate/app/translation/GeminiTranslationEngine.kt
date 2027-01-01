@@ -16,8 +16,9 @@ data class AutoTranslatedResult(
 )
 
 /**
- * Full Gemini AI translation engine tuned for natural WhatsApp chat (including colloquial
- * dialects like Saudi/Gulf Arabic Ammiyah and Indonesian slang). Uses thinkingBudget=0 for speed.
+ * Flexible AI translation engine supporting both:
+ * 1) Google Gemini REST API (default: https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent)
+ * 2) OpenAI-compatible APIs (OpenRouter, Groq, DeepSeek, custom proxies ending in /chat/completions)
  */
 class GeminiTranslationEngine {
 
@@ -30,10 +31,11 @@ class GeminiTranslationEngine {
         text: String,
         targetLang: String,
         apiKey: String,
-        model: String = DEFAULT_MODEL
+        model: String = DEFAULT_MODEL,
+        endpointUrl: String = DEFAULT_ENDPOINT_URL
     ): Result<AutoTranslatedResult> = withContext(Dispatchers.IO) {
         if (apiKey.isBlank()) {
-            return@withContext Result.failure(IllegalStateException("Masukkan Gemini API Key di tab Pengaturan"))
+            return@withContext Result.failure(IllegalStateException("Masukkan API Key di tab Pengaturan"))
         }
         val prompt = """
             Detect the ISO-639-1 language code of this WhatsApp message and translate it into natural ${SupportedLanguages.label(targetLang)} ($targetLang) chat style.
@@ -46,7 +48,7 @@ class GeminiTranslationEngine {
             $text
         """.trimIndent()
 
-        callGemini(prompt, apiKey, model).map { raw ->
+        callAi(prompt, apiKey, model, endpointUrl).map { raw ->
             parseAutoDetectResponse(raw, fallbackLang = "ar")
         }
     }
@@ -56,31 +58,59 @@ class GeminiTranslationEngine {
         sourceLang: String,
         targetLang: String,
         apiKey: String,
-        model: String = DEFAULT_MODEL
+        model: String = DEFAULT_MODEL,
+        endpointUrl: String = DEFAULT_ENDPOINT_URL
     ): Result<String> = withContext(Dispatchers.IO) {
         if (apiKey.isBlank()) {
-            return@withContext Result.failure(IllegalStateException("Masukkan Gemini API Key di tab Pengaturan"))
+            return@withContext Result.failure(IllegalStateException("Masukkan API Key di tab Pengaturan"))
         }
         val prompt = "Translate this WhatsApp reply from ${SupportedLanguages.label(sourceLang)} ($sourceLang) " +
             "to natural, polite ${SupportedLanguages.label(targetLang)} ($targetLang) chat style. " +
             "Return ONLY the translated text without quotes or explanation:\n\n$text"
 
-        callGemini(prompt, apiKey, model)
+        callAi(prompt, apiKey, model, endpointUrl)
     }
 
-    suspend fun testConnection(apiKey: String, model: String): Result<String> {
+    suspend fun testConnection(
+        apiKey: String,
+        model: String,
+        endpointUrl: String = DEFAULT_ENDPOINT_URL
+    ): Result<String> {
         return translateExplicit(
             text = "السلام عليكم كيف حالك؟",
             sourceLang = "ar",
             targetLang = "id",
             apiKey = apiKey,
-            model = model
+            model = model,
+            endpointUrl = endpointUrl
         )
     }
 
-    private fun callGemini(prompt: String, apiKey: String, model: String): Result<String> {
+    private fun callAi(
+        prompt: String,
+        apiKey: String,
+        model: String,
+        endpointUrl: String
+    ): Result<String> {
+        val cleanModel = model.trim().ifBlank { DEFAULT_MODEL }
+        val cleanUrl = endpointUrl.trim().ifBlank { DEFAULT_ENDPOINT_URL }
+        val isGemini = cleanUrl.contains("generativelanguage.googleapis.com", ignoreCase = true) ||
+            cleanUrl.contains(":generateContent", ignoreCase = true)
+
+        return if (isGemini) {
+            callGeminiEndpoint(prompt, apiKey.trim(), cleanModel, cleanUrl)
+        } else {
+            callOpenAiCompatibleEndpoint(prompt, apiKey.trim(), cleanModel, cleanUrl)
+        }
+    }
+
+    private fun callGeminiEndpoint(
+        prompt: String,
+        apiKey: String,
+        model: String,
+        endpointTemplate: String
+    ): Result<String> {
         return try {
-            val cleanModel = model.trim().ifBlank { DEFAULT_MODEL }
             val payload = JSONObject().apply {
                 put(
                     "contents",
@@ -100,16 +130,21 @@ class GeminiTranslationEngine {
                 )
             }
 
-            val url = "https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:generateContent?key=${apiKey.trim()}"
+            var resolvedUrl = endpointTemplate.replace("{model}", model)
+            if (!resolvedUrl.contains("key=")) {
+                val sep = if (resolvedUrl.contains("?")) "&" else "?"
+                resolvedUrl = "$resolvedUrl${sep}key=$apiKey"
+            }
+
             val request = Request.Builder()
-                .url(url)
+                .url(resolvedUrl)
                 .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
                 .build()
 
             client.newCall(request).execute().use { response ->
                 val body = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
-                    return Result.failure(RuntimeException("Gemini HTTP ${response.code}"))
+                    return Result.failure(RuntimeException("HTTP ${response.code}"))
                 }
                 val json = JSONObject(body)
                 val text = json
@@ -127,8 +162,57 @@ class GeminiTranslationEngine {
         }
     }
 
+    private fun callOpenAiCompatibleEndpoint(
+        prompt: String,
+        apiKey: String,
+        model: String,
+        endpointUrl: String
+    ): Result<String> {
+        return try {
+            val payload = JSONObject().apply {
+                put("model", model)
+                put(
+                    "messages",
+                    JSONArray().put(
+                        JSONObject().apply {
+                            put("role", "user")
+                            put("content", prompt)
+                        }
+                    )
+                )
+                put("temperature", 0.2)
+            }
+
+            val request = Request.Builder()
+                .url(endpointUrl)
+                .header("Authorization", "Bearer $apiKey")
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    return Result.failure(RuntimeException("HTTP ${response.code}"))
+                }
+                val json = JSONObject(body)
+                val text = json
+                    .getJSONArray("choices")
+                    .getJSONObject(0)
+                    .getJSONObject("message")
+                    .getString("content")
+                    .trim()
+                Result.success(text)
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     companion object {
         const val DEFAULT_MODEL = "gemini-flash-latest"
+        const val DEFAULT_ENDPOINT_URL =
+            "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+
         val PRESET_MODELS = listOf(
             "gemini-flash-latest",
             "gemini-3.8-flash",

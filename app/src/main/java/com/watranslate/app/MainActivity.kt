@@ -137,22 +137,18 @@ class MainActivity : ComponentActivity() {
                     onSelectDefaultTargetLanguage = { code ->
                         scope.launch { app.preferencesRepository.setDefaultTargetLanguage(code) }
                     },
-                    onSelectGeminiModel = { model ->
+                    onSaveAiConfig = { url, model, key ->
                         scope.launch {
+                            app.preferencesRepository.setAiEndpointUrl(url)
                             app.preferencesRepository.setGeminiModel(model)
-                            showMessage("Model: $model")
-                        }
-                    },
-                    onSaveGeminiKey = { key ->
-                        scope.launch {
                             app.preferencesRepository.setGeminiApiKey(key)
-                            showMessage("API Key tersimpan")
+                            showMessage("Pengaturan AI tersimpan")
                         }
                     },
-                    onTestGeminiKey = { key, model ->
+                    onTestAiConfig = { url, model, key ->
                         scope.launch {
                             isTestingGemini = true
-                            val res = app.geminiEngine.testConnection(key, model)
+                            val res = app.geminiEngine.testConnection(key, model, url)
                             isTestingGemini = false
                             showMessage(
                                 res.fold(

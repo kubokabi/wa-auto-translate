@@ -22,15 +22,19 @@ import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
@@ -100,11 +104,12 @@ fun MainScreen(
     onOpenAppInfoSettings: () -> Unit,
     onSelectNativeLanguage: (String) -> Unit,
     onSelectDefaultTargetLanguage: (String) -> Unit,
-    onSelectGeminiModel: (String) -> Unit,
-    onSaveGeminiKey: (String) -> Unit,
-    onTestGeminiKey: (String, String) -> Unit
+    onSaveAiConfig: (url: String, model: String, apiKey: String) -> Unit,
+    onTestAiConfig: (url: String, model: String, apiKey: String) -> Unit
 ) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var endpointDraft by remember(settings.aiEndpointUrl) { mutableStateOf(settings.aiEndpointUrl) }
+    var modelDraft by remember(settings.geminiModel) { mutableStateOf(settings.geminiModel) }
     var apiKeyDraft by remember(settings.geminiApiKey) { mutableStateOf(settings.geminiApiKey) }
     var showApiKey by remember { mutableStateOf(false) }
 
@@ -334,29 +339,81 @@ fun MainScreen(
                         }
                     }
                 }
+
+                // Panduan singkat penggunaan di bagian bawah Beranda
+                CleanCard(icon = Icons.Rounded.HelpOutline, title = "Cara Pakai") {
+                    GuideStepRow(Icons.Rounded.Layers, "1. Aktifkan izin Overlay & Aksesibilitas di atas.")
+                    Spacer(Modifier.height(6.dp))
+                    GuideStepRow(Icons.Rounded.Key, "2. Isi API Key di tab Pengaturan lalu klik Simpan.")
+                    Spacer(Modifier.height(6.dp))
+                    GuideStepRow(Icons.Rounded.TouchApp, "3. Buka chat WA, tap ikon AT untuk pilih pesan yang diterjemahkan.")
+                    Spacer(Modifier.height(6.dp))
+                    GuideStepRow(Icons.Rounded.Keyboard, "4. Ketik balasan, tap tombol translate melayang, lalu kirim manual.")
+                }
             } else {
                 // ================= TAB 2: PENGATURAN =================
-                CleanCard(icon = Icons.Rounded.AutoAwesome, title = "Gemini AI") {
-                    Text(
-                        text = "Model",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        GeminiTranslationEngine.PRESET_MODELS.forEach { model ->
-                            FilterChip(
-                                selected = settings.geminiModel == model,
-                                onClick = { onSelectGeminiModel(model) },
-                                label = { Text(model.removePrefix("gemini-")) }
+                CleanCard(icon = Icons.Rounded.AutoAwesome, title = "AI Endpoint & Model") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Model Cepat (Tertes)",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        IconButton(
+                            onClick = {
+                                endpointDraft = GeminiTranslationEngine.DEFAULT_ENDPOINT_URL
+                                modelDraft = GeminiTranslationEngine.DEFAULT_MODEL
+                            },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.RestartAlt,
+                                contentDescription = "Reset Default",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
-                    Spacer(Modifier.height(10.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        GeminiTranslationEngine.PRESET_MODELS.forEach { preset ->
+                            FilterChip(
+                                selected = modelDraft == preset,
+                                onClick = {
+                                    modelDraft = preset
+                                    endpointDraft = GeminiTranslationEngine.DEFAULT_ENDPOINT_URL
+                                },
+                                label = { Text(preset.removePrefix("gemini-")) }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = endpointDraft,
+                        onValueChange = { endpointDraft = it },
+                        label = { Text("Endpoint URL") },
+                        leadingIcon = { Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = modelDraft,
+                        onValueChange = { modelDraft = it },
+                        label = { Text("Model") },
+                        leadingIcon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = apiKeyDraft,
                         onValueChange = { apiKeyDraft = it },
-                        label = { Text("Gemini API Key") },
+                        label = { Text("API Key") },
+                        leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(18.dp)) },
                         visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = {
                             IconButton(onClick = { showApiKey = !showApiKey }) {
@@ -375,7 +432,7 @@ fun MainScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
-                            onClick = { onTestGeminiKey(apiKeyDraft, settings.geminiModel) },
+                            onClick = { onTestAiConfig(endpointDraft, modelDraft, apiKeyDraft) },
                             enabled = !isTestingGemini && apiKeyDraft.isNotBlank(),
                             modifier = Modifier.weight(1f)
                         ) {
@@ -388,7 +445,7 @@ fun MainScreen(
                             }
                         }
                         Button(
-                            onClick = { onSaveGeminiKey(apiKeyDraft) },
+                            onClick = { onSaveAiConfig(endpointDraft, modelDraft, apiKeyDraft) },
                             enabled = apiKeyDraft.isNotBlank(),
                             modifier = Modifier.weight(1f)
                         ) {
@@ -534,5 +591,29 @@ private fun PermissionItemRow(
                 Text("Aktifkan")
             }
         }
+    }
+}
+
+@Composable
+private fun GuideStepRow(
+    icon: ImageVector,
+    text: String
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.secondary,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }

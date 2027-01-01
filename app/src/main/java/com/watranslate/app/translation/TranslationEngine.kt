@@ -8,7 +8,8 @@ class TranslationCoordinator(
         text: String,
         targetLang: String,
         apiKey: String,
-        model: String
+        model: String,
+        endpointUrl: String = GeminiTranslationEngine.DEFAULT_ENDPOINT_URL
     ): Result<AutoTranslatedResult> {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return Result.success(AutoTranslatedResult(targetLang, ""))
@@ -20,7 +21,7 @@ class TranslationCoordinator(
             }
         }
 
-        val result = geminiEngine.translateAutoDetect(trimmed, targetLang, apiKey, model)
+        val result = geminiEngine.translateAutoDetect(trimmed, targetLang, apiKey, model, endpointUrl)
         result.onSuccess { res ->
             if (res.translatedText.isNotBlank()) {
                 cache.put("auto", targetLang, trimmed, "${res.detectedLang}\u001E${res.translatedText}")
@@ -34,7 +35,8 @@ class TranslationCoordinator(
         sourceLang: String,
         targetLang: String,
         apiKey: String,
-        model: String
+        model: String,
+        endpointUrl: String = GeminiTranslationEngine.DEFAULT_ENDPOINT_URL
     ): Result<String> {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return Result.success("")
@@ -42,7 +44,7 @@ class TranslationCoordinator(
 
         cache.get(sourceLang, targetLang, trimmed)?.let { return Result.success(it) }
 
-        val result = geminiEngine.translateExplicit(trimmed, sourceLang, targetLang, apiKey, model)
+        val result = geminiEngine.translateExplicit(trimmed, sourceLang, targetLang, apiKey, model, endpointUrl)
         result.onSuccess { translated ->
             if (translated.isNotBlank()) {
                 cache.put(sourceLang, targetLang, trimmed, translated)
