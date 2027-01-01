@@ -34,9 +34,11 @@ class WhatsAppAccessibilityService : AccessibilityService() {
 
     private var currentSettings = UserSettings()
     private var currentChatTitle = ""
+    private var activeSourceLang = "id"
     private var activePeerLang = "ar"
     private var lastOriginalDraft: String? = null
     private var detectedChatsThisSession = HashSet<String>()
+    private var manualOverrideChats = HashSet<String>()
     private var isInWhatsApp = false
     private var uiCheckJob: Job? = null
     private var dropTranslateJob: Job? = null
@@ -71,7 +73,8 @@ class WhatsAppAccessibilityService : AccessibilityService() {
             context = this,
             onTranslateOutgoingClick = { handleTranslateOutgoing() },
             onUndoOutgoingClick = { handleUndoOutgoing() },
-            onBulletDroppedAt = { rawX, rawY -> handleDropOnBubble(rawX, rawY) }
+            onBulletDroppedAt = { rawX, rawY -> handleDropOnBubble(rawX, rawY) },
+            onManualLanguageSelected = { src, tgt, isAuto -> handleManualLanguageChange(src, tgt, isAuto) }
         )
 
         serviceScope.launch {
@@ -80,13 +83,16 @@ class WhatsAppAccessibilityService : AccessibilityService() {
                 val wasOnlyTyping = currentSettings.showOnlyWhenTyping
                 currentSettings = settings
                 app.chatLanguageMemory.loadAll(settings.chatLanguageMap)
-                activePeerLang = app.chatLanguageMemory.getLanguage(
-                    currentChatTitle,
-                    settings.defaultTargetLanguage
-                )
+                if (currentChatTitle !in manualOverrideChats) {
+                    activeSourceLang = settings.nativeLanguage
+                    activePeerLang = app.chatLanguageMemory.getLanguage(
+                        currentChatTitle,
+                        settings.defaultTargetLanguage
+                    )
+                }
                 overlayManager.updateState {
                     it.copy(
-                        nativeLang = settings.nativeLanguage,
+                        nativeLang = activeSourceLang,
                         activePeerLang = activePeerLang
                     )
                 }
@@ -213,19 +219,28 @@ class WhatsAppAccessibilityService : AccessibilityService() {
                 lastOriginalDraft = null
                 dropTranslateJob?.cancel()
                 overlayManager.dismissTooltip()
+                activeSourceLang = currentSettings.nativeLanguage
                 activePeerLang = app.chatLanguageMemory.getLanguage(
                     currentChatTitle,
                     currentSettings.defaultTargetLanguage
                 )
             }
 
-            // 2-Layer Auto-Detect over last 5-10 incoming messages (runs once per chat!)
+            // Always run Layer 1 (0-token instant script detection over last 10 visible messages)
+            // unless user manually overrode language for this chat. Fixes chats with images + Arabic outgoing!
             if (currentChatTitle.isNotBlank() &&
-                currentChatTitle !in detectedChatsThisSession &&
-                parsed.incomingMessages.isNotEmpty()
+                currentChatTitle !in manualOverrideChats &&
+                parsed.visibleMessages.isNotEmpty()
             ) {
-                detectedChatsThisSession.add(currentChatTitle)
-                autoDetectChatLanguage(currentChatTitle, parsed.incomingMessages.takeLast(10))
+                val instantScript = ScriptLanguageDetector.detectFromMessages(parsed.visibleMessages.takeLast(10))
+                if (instantScript != null && !instantScript.equals(activeSourceLang, ignoreCase = true)) {
+                    if (!instantScript.equals(activePeerLang, ignoreCase = true)) {
+                        rememberPeerLang(currentChatTitle, instantScript)
+                    }
+                } else if (currentChatTitle !in detectedChatsThisSession) {
+                    detectedChatsThisSession.add(currentChatTitle)
+                    autoDetectChatLanguage(currentChatTitle, parsed.incomingMessages.takeLast(10))
+                }
             }
 
             val isTyping = parsed.inputText.isNotBlank()
@@ -241,7 +256,7 @@ class WhatsAppAccessibilityService : AccessibilityService() {
                     isVisible = true,
                     isTyping = isTyping,
                     chatTitle = currentChatTitle,
-                    nativeLang = currentSettings.nativeLanguage,
+                    nativeLang = activeSourceLang,
                     activePeerLang = activePeerLang,
                     canUndoOutgoing = lastOriginalDraft != null
                 )
@@ -357,6 +372,40 @@ class WhatsAppAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun handleManualLanguageChange(sourceLang: String, targetLang: String, isAuto: Boolean) {
+        if (isAuto) {
+            manualOverrideChats.remove(currentChatTitle)
+            detectedChatsThisSession.remove(currentChatTitle)
+            activeSourceLang = currentSettings.nativeLanguage
+            activePeerLang = app.chatLanguageMemory.getLanguage(
+                currentChatTitle,
+                currentSettings.defaultTargetLanguage
+            )
+            overlayManager.updateState {
+                it.copy(
+                    nativeLang = activeSourceLang,
+                    activePeerLang = activePeerLang
+                )
+            }
+            scheduleLightweightCheck(delayMs = 50L)
+        } else {
+            if (currentChatTitle.isNotBlank()) {
+                manualOverrideChats.add(currentChatTitle)
+            }
+            activeSourceLang = sourceLang
+            activePeerLang = targetLang
+            if (currentChatTitle.isNotBlank() && !targetLang.equals(currentSettings.nativeLanguage, ignoreCase = true)) {
+                rememberPeerLang(currentChatTitle, targetLang)
+            }
+            overlayManager.updateState {
+                it.copy(
+                    nativeLang = activeSourceLang,
+                    activePeerLang = activePeerLang
+                )
+            }
+        }
+    }
+
     private fun handleTranslateOutgoing() {
         if (isTranslatingOutgoingNow) return
         val root = findWhatsAppRoot() ?: return
@@ -369,7 +418,7 @@ class WhatsAppAccessibilityService : AccessibilityService() {
         }
 
         val targetLang = activePeerLang.ifBlank { currentSettings.defaultTargetLanguage }
-        val sourceLang = currentSettings.nativeLanguage
+        val sourceLang = activeSourceLang.ifBlank { currentSettings.nativeLanguage }
 
         isTranslatingOutgoingNow = true
         serviceScope.launch {

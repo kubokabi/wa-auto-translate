@@ -23,6 +23,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import com.watranslate.app.R
 import com.watranslate.app.translation.SupportedLanguages
@@ -40,7 +41,8 @@ class FloatingOverlayManager(
     private val context: Context,
     private val onTranslateOutgoingClick: () -> Unit,
     private val onUndoOutgoingClick: () -> Unit,
-    private val onBulletDroppedAt: (rawX: Int, rawY: Int) -> Unit
+    private val onBulletDroppedAt: (rawX: Int, rawY: Int) -> Unit,
+    private val onManualLanguageSelected: (sourceLang: String, targetLang: String, isAuto: Boolean) -> Unit
 ) {
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -52,6 +54,8 @@ class FloatingOverlayManager(
     private var capsuleFromText: TextView? = null
     private var capsuleArrowIcon: ImageView? = null
     private var capsuleToText: TextView? = null
+    private var capsuleLangDivider: View? = null
+    private var capsuleLangButton: ImageView? = null
     private var isCapsuleAttached = false
     private var pulseAnimator: AnimatorSet? = null
     private var isPulsing = false
@@ -62,6 +66,12 @@ class FloatingOverlayManager(
     private var tooltipParams: WindowManager.LayoutParams? = null
     private var tooltipTextView: TextView? = null
     private var isTooltipAttached = false
+
+    // Window 3: Compact Quick Language Picker (triggered from the chevron icon on the blue typing capsule)
+    private var pickerView: LinearLayout? = null
+    private var pickerParams: WindowManager.LayoutParams? = null
+    private var pickerPickingSource: Boolean = false
+    private var isPickerAttached = false
 
     private var currentState = OverlayUiState()
 
@@ -89,11 +99,15 @@ class FloatingOverlayManager(
             stopCapsulePulse()
             capsuleView?.visibility = View.GONE
             dismissTooltipInternal()
+            dismissPickerInternal()
         }
     }
 
     fun dismissTooltip() {
-        mainHandler.post { dismissTooltipInternal() }
+        mainHandler.post {
+            dismissTooltipInternal()
+            dismissPickerInternal()
+        }
     }
 
     fun showInlineTooltip(text: String, anchorBounds: Rect?) {
@@ -164,10 +178,18 @@ class FloatingOverlayManager(
                 } catch (_: Exception) {
                 }
             }
+            if (isPickerAttached && pickerView != null) {
+                try {
+                    windowManager.removeView(pickerView)
+                } catch (_: Exception) {
+                }
+            }
             isCapsuleAttached = false
             isTooltipAttached = false
+            isPickerAttached = false
             capsuleView = null
             tooltipView = null
+            pickerView = null
         }
     }
 
@@ -187,6 +209,242 @@ class FloatingOverlayManager(
 
     private fun dismissTooltipInternal() {
         tooltipView?.visibility = View.GONE
+    }
+
+    private fun dismissPickerInternal() {
+        pickerView?.visibility = View.GONE
+    }
+
+    private fun toggleLanguagePicker() {
+        mainHandler.post {
+            if (isPickerAttached && pickerView?.visibility == View.VISIBLE) {
+                dismissPickerInternal()
+                return@post
+            }
+            pickerPickingSource = false
+            showLanguagePickerInternal()
+        }
+    }
+
+    private fun showLanguagePickerInternal() {
+        if (!Settings.canDrawOverlays(context)) return
+        if (!isPickerAttached) {
+            val screenWidth = getFullScreenWidth()
+            val width = dp(296).coerceAtMost(screenWidth - dp(24))
+            val params = WindowManager.LayoutParams(
+                width,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                x = 0
+                y = dp(110)
+            }
+            pickerParams = params
+            pickerView = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), dp(10), dp(12), dp(12))
+                elevation = dp(12).toFloat()
+            }
+            try {
+                windowManager.addView(pickerView, pickerParams)
+                isPickerAttached = true
+            } catch (_: Exception) {
+                isPickerAttached = false
+                return
+            }
+        }
+        rebuildPickerContent()
+        pickerParams?.let { p ->
+            val screenHeight = getFullScreenHeight()
+            val capsuleY = capsuleParams?.y ?: dp(260)
+            p.y = (capsuleY - dp(196)).coerceIn(dp(64), (screenHeight - dp(260)).coerceAtLeast(dp(64)))
+            pickerView?.visibility = View.VISIBLE
+            try {
+                windowManager.updateViewLayout(pickerView, p)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun rebuildPickerContent() {
+        val container = pickerView ?: return
+        container.removeAllViews()
+        val dark = isSystemDark()
+        val bgCol = Color.parseColor(if (dark) "#1F2C34" else "#FFFFFF")
+        val textCol = Color.parseColor(if (dark) "#E9EDEF" else "#0F172A")
+        val subCol = Color.parseColor(if (dark) "#94A3B8" else "#64748B")
+        val chipBg = Color.parseColor(if (dark) "#2A3942" else "#F1F5F9")
+        val accentBlue = Color.parseColor("#2563EB")
+
+        container.background = roundedBg(bgCol, dp(16).toFloat(), accentBlue, dp(1))
+
+        // Header row: [Dari: ID] [swap] [Ke: AR] ... [close]
+        val header = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        val srcChip = TextView(context).apply {
+            text = "Dari: ${SupportedLanguages.badge(currentState.nativeLang)}"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            setTextColor(if (pickerPickingSource) Color.WHITE else textCol)
+            background = roundedBg(
+                if (pickerPickingSource) accentBlue else chipBg,
+                dp(10).toFloat(),
+                if (pickerPickingSource) accentBlue else Color.TRANSPARENT,
+                0
+            )
+            setOnClickListener {
+                pickerPickingSource = true
+                rebuildPickerContent()
+            }
+        }
+
+        val swapBtn = ImageView(context).apply {
+            setImageResource(R.drawable.ic_swap_horiz)
+            setColorFilter(accentBlue)
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            layoutParams = LinearLayout.LayoutParams(dp(30), dp(30)).apply {
+                marginStart = dp(4)
+                marginEnd = dp(4)
+            }
+            setOnClickListener {
+                val newSrc = currentState.activePeerLang
+                val newTgt = currentState.nativeLang
+                onManualLanguageSelected(newSrc, newTgt, false)
+                dismissPickerInternal()
+            }
+        }
+
+        val tgtChip = TextView(context).apply {
+            text = "Ke: ${SupportedLanguages.badge(currentState.activePeerLang)}"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            setTextColor(if (!pickerPickingSource) Color.WHITE else textCol)
+            background = roundedBg(
+                if (!pickerPickingSource) accentBlue else chipBg,
+                dp(10).toFloat(),
+                if (!pickerPickingSource) accentBlue else Color.TRANSPARENT,
+                0
+            )
+            setOnClickListener {
+                pickerPickingSource = false
+                rebuildPickerContent()
+            }
+        }
+
+        val spacer = View(context).apply {
+            layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+        }
+
+        val closeBtn = ImageView(context).apply {
+            setImageResource(R.drawable.ic_close)
+            setColorFilter(subCol)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            layoutParams = LinearLayout.LayoutParams(dp(26), dp(26))
+            setOnClickListener { dismissPickerInternal() }
+        }
+
+        header.addView(srcChip)
+        header.addView(swapBtn)
+        header.addView(tgtChip)
+        header.addView(spacer)
+        header.addView(closeBtn)
+        container.addView(header)
+
+        // Quick Auto button + Language Grid (3 columns in compact scroll)
+        val quickCodes = listOf(
+            "auto" to "Auto",
+            "ar" to "Arab",
+            "en" to "Inggris",
+            "id" to "Indo",
+            "jw" to "Jawa",
+            "su" to "Sunda",
+            "ms" to "Melayu",
+            "ja" to "Jepang",
+            "ko" to "Korea",
+            "zh" to "Mandarin",
+            "tr" to "Turki",
+            "fr" to "Prancis",
+            "de" to "Jerman",
+            "es" to "Spanyol",
+            "th" to "Thailand",
+            "ru" to "Rusia",
+            "hi" to "Hindi",
+            "min" to "Minang"
+        )
+
+        val scroll = ScrollView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(136)
+            ).apply { topMargin = dp(8) }
+        }
+        val grid = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        val activeCode = if (pickerPickingSource) currentState.nativeLang else currentState.activePeerLang
+        quickCodes.chunked(3).forEach { rowItems ->
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(6) }
+            }
+            rowItems.forEachIndexed { idx, (code, label) ->
+                val isSelected = code != "auto" && code.equals(activeCode, ignoreCase = true)
+                val chip = TextView(context).apply {
+                    text = if (code == "auto") "Auto" else "${code.uppercase()} $label"
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    setTypeface(null, if (isSelected || code == "auto") Typeface.BOLD else Typeface.NORMAL)
+                    gravity = Gravity.CENTER
+                    setPadding(dp(6), dp(7), dp(6), dp(7))
+                    setTextColor(
+                        when {
+                            code == "auto" -> Color.parseColor("#00A884")
+                            isSelected -> Color.WHITE
+                            else -> textCol
+                        }
+                    )
+                    background = roundedBg(
+                        fillColor = if (isSelected) accentBlue else chipBg,
+                        radiusPx = dp(8).toFloat(),
+                        strokeColor = if (code == "auto") Color.parseColor("#00A884") else Color.TRANSPARENT,
+                        strokeWidthPx = if (code == "auto") dp(1) else 0
+                    )
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        if (idx > 0) marginStart = dp(6)
+                    }
+                    setOnClickListener {
+                        if (code == "auto") {
+                            onManualLanguageSelected(currentState.nativeLang, currentState.activePeerLang, true)
+                        } else if (pickerPickingSource) {
+                            onManualLanguageSelected(code, currentState.activePeerLang, false)
+                        } else {
+                            onManualLanguageSelected(currentState.nativeLang, code, false)
+                        }
+                        dismissPickerInternal()
+                    }
+                }
+                row.addView(chip)
+            }
+            grid.addView(row)
+        }
+        scroll.addView(grid)
+        container.addView(scroll)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -237,16 +495,36 @@ class FloatingOverlayManager(
             setTypeface(null, Typeface.BOLD)
             setPadding(dp(6), 0, 0, 0)
         }
+        val langDivider = View(context).apply {
+            setBackgroundColor(Color.parseColor("#66FFFFFF"))
+            layoutParams = LinearLayout.LayoutParams(dp(1), dp(16)).apply {
+                marginStart = dp(8)
+                marginEnd = dp(4)
+            }
+            visibility = View.GONE
+        }
+        val langButton = ImageView(context).apply {
+            setImageResource(R.drawable.ic_expand_more)
+            setColorFilter(Color.WHITE)
+            setPadding(dp(2), dp(2), dp(2), dp(2))
+            layoutParams = LinearLayout.LayoutParams(dp(22), dp(22))
+            visibility = View.GONE
+            setOnClickListener { toggleLanguagePicker() }
+        }
 
         pill.addView(icon)
         pill.addView(fromText)
         pill.addView(arrowIcon)
         pill.addView(toText)
+        pill.addView(langDivider)
+        pill.addView(langButton)
 
         capsuleIcon = icon
         capsuleFromText = fromText
         capsuleArrowIcon = arrowIcon
         capsuleToText = toText
+        capsuleLangDivider = langDivider
+        capsuleLangButton = langButton
         capsuleView = pill
     }
 
@@ -336,6 +614,8 @@ class FloatingOverlayManager(
                 capsuleIcon?.setColorFilter(Color.WHITE)
                 capsuleFromText?.visibility = View.GONE
                 capsuleArrowIcon?.visibility = View.GONE
+                capsuleLangDivider?.visibility = View.GONE
+                capsuleLangButton?.visibility = View.GONE
                 capsuleToText?.apply {
                     text = "..."
                     setTextColor(Color.WHITE)
@@ -344,7 +624,7 @@ class FloatingOverlayManager(
                 startCapsulePulse()
             }
             1 -> {
-                // Typing active (Vibrant Blue + pulse: ID -> AR — stands out clearly against green WhatsApp UI!)
+                // Typing active (Vibrant Blue + pulse: ID -> AR | v — stands out clearly against green WhatsApp UI!)
                 pill.background = roundedBg(Color.parseColor("#2563EB"), dp(22).toFloat(), Color.WHITE, dp(2))
                 capsuleIcon?.setColorFilter(Color.WHITE)
                 capsuleFromText?.apply {
@@ -361,6 +641,8 @@ class FloatingOverlayManager(
                     setTextColor(Color.WHITE)
                     setPadding(0, 0, 0, 0)
                 }
+                capsuleLangDivider?.visibility = View.VISIBLE
+                capsuleLangButton?.visibility = View.VISIBLE
                 startCapsulePulse()
             }
             else -> {
@@ -372,11 +654,14 @@ class FloatingOverlayManager(
                 capsuleIcon?.setColorFilter(greenStroke)
                 capsuleFromText?.visibility = View.GONE
                 capsuleArrowIcon?.visibility = View.GONE
+                capsuleLangDivider?.visibility = View.GONE
+                capsuleLangButton?.visibility = View.GONE
                 capsuleToText?.apply {
                     text = peerBadge
                     setTextColor(textCol)
                     setPadding(dp(6), 0, 0, 0)
                 }
+                dismissPickerInternal()
                 stopCapsulePulse()
             }
         }
