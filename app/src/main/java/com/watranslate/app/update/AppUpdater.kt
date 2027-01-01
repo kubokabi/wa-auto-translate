@@ -135,6 +135,7 @@ object AppUpdater {
                 val body = response.body ?: return@withContext Result.failure(RuntimeException("File APK kosong"))
                 val totalBytes = body.contentLength()
                 var downloaded = 0L
+                var lastReportedPct = -1
 
                 body.byteStream().use { input ->
                     FileOutputStream(outFile).use { output ->
@@ -145,12 +146,15 @@ object AppUpdater {
                             downloaded += read
                             if (totalBytes > 0) {
                                 val pct = ((downloaded * 100) / totalBytes).toInt().coerceIn(0, 100)
-                                onProgress(pct)
+                                if (pct - lastReportedPct >= 2 || pct == 100) {
+                                    lastReportedPct = pct
+                                    withContext(Dispatchers.Main) { onProgress(pct) }
+                                }
                             }
                         }
                     }
                 }
-                onProgress(100)
+                withContext(Dispatchers.Main) { onProgress(100) }
                 Result.success(outFile)
             }
         } catch (e: Exception) {

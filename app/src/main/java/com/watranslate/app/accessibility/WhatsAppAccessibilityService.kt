@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import com.watranslate.app.WaTranslateApp
 import com.watranslate.app.data.UserSettings
 import com.watranslate.app.overlay.FloatingOverlayManager
@@ -63,6 +64,8 @@ class WhatsAppAccessibilityService : AccessibilityService() {
 
         serviceScope.launch {
             app.preferencesRepository.settingsFlow.collectLatest { settings ->
+                val wasEnabled = currentSettings.isEnabled
+                val wasOnlyTyping = currentSettings.showOnlyWhenTyping
                 currentSettings = settings
                 app.chatLanguageMemory.loadAll(settings.chatLanguageMap)
                 activePeerLang = app.chatLanguageMemory.getLanguage(
@@ -76,7 +79,16 @@ class WhatsAppAccessibilityService : AccessibilityService() {
                     )
                 }
                 if (!settings.isEnabled) {
+                    lastSeenIncomingKey = ""
+                    lastOriginalDraft = null
                     overlayManager.hide()
+                } else if (!wasEnabled || wasOnlyTyping != settings.showOnlyWhenTyping) {
+                    // Cleanly reset & re-evaluate immediately when toggled OFF -> ON
+                    lastSeenIncomingKey = ""
+                    if (isInWhatsApp || findWhatsAppRoot() != null) {
+                        isInWhatsApp = true
+                        scheduleLightweightCheck(delayMs = 50L)
+                    }
                 }
             }
         }
@@ -93,9 +105,13 @@ class WhatsAppAccessibilityService : AccessibilityService() {
         val isWaPackage = pkg == "com.whatsapp" || pkg == "com.whatsapp.w4b"
 
         if (!isWaPackage) {
-            // Keep overlay visible ONLY if user is actively typing inside Mini AI Chat
+            // Ignore keyboard (Samsung Honeyboard, Gboard, IME) & SystemUI so opening keyboard NEVER hides overlay
+            if (isSystemOrKeyboardPackage(pkg)) return
+            // Keep overlay visible ONLY if user is actively typing inside our own Mini AI Chat
             if (pkg == packageName && overlayManager.isChatModeActive()) return
-            if (isInWhatsApp || overlayManager.isPanelExpanded()) {
+
+            // Privacy-first: never read non-WhatsApp apps; immediately hide overlay on app switch
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
                 isInWhatsApp = false
                 overlayManager.hide()
             }
@@ -108,11 +124,51 @@ class WhatsAppAccessibilityService : AccessibilityService() {
             return
         }
 
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
-            event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
-        ) {
-            scheduleLightweightCheck()
+        when (event.eventType) {
+            AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
+            AccessibilityEvent.TYPE_VIEW_FOCUSED -> {
+                scheduleLightweightCheck(delayMs = 80L)
+            }
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
+                scheduleLightweightCheck(delayMs = 220L)
+            }
         }
+    }
+
+    private fun isSystemOrKeyboardPackage(pkg: String): Boolean {
+        val lower = pkg.lowercase()
+        return lower == "com.android.systemui" ||
+            lower.contains("inputmethod") ||
+            lower.contains("keyboard") ||
+            lower.contains("honeyboard") ||
+            lower.contains("gboard") ||
+            lower.contains("swiftkey")
+    }
+
+    /**
+     * Always locates the actual WhatsApp application window even while Samsung Keyboard
+     * or our own Mini AI Chat overlay is open.
+     */
+    private fun findWhatsAppRoot(): AccessibilityNodeInfo? {
+        try {
+            val allWindows = windows
+            if (!allWindows.isNullOrEmpty()) {
+                for (win in allWindows) {
+                    if (win.type == AccessibilityWindowInfo.TYPE_APPLICATION) {
+                        val root = win.root ?: continue
+                        val pkg = root.packageName?.toString()
+                        if (pkg == "com.whatsapp" || pkg == "com.whatsapp.w4b") {
+                            return root
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+        val active = rootInActiveWindow
+        val activePkg = active?.packageName?.toString()
+        return if (activePkg == "com.whatsapp" || activePkg == "com.whatsapp.w4b") active else null
     }
 
     override fun onInterrupt() {
@@ -128,11 +184,11 @@ class WhatsAppAccessibilityService : AccessibilityService() {
         serviceScope.cancel()
     }
 
-    private fun scheduleLightweightCheck() {
+    private fun scheduleLightweightCheck(delayMs: Long = 220L) {
         uiCheckJob?.cancel()
         uiCheckJob = serviceScope.launch {
-            delay(250L)
-            val root = rootInActiveWindow ?: return@launch
+            delay(delayMs)
+            val root = findWhatsAppRoot() ?: return@launch
             val screenWidth = resources.displayMetrics.widthPixels
             val parsed = WhatsAppNodeParser.parseScreen(root, screenWidth)
 
@@ -162,6 +218,11 @@ class WhatsAppAccessibilityService : AccessibilityService() {
             }
 
             val isTyping = parsed.inputText.isNotBlank()
+            // Clear Undo automatically once the user sends the message (input box becomes empty)
+            if (!isTyping && lastOriginalDraft != null) {
+                lastOriginalDraft = null
+            }
+
             val shouldShow = !currentSettings.showOnlyWhenTyping ||
                 isTyping ||
                 lastOriginalDraft != null ||
@@ -199,7 +260,7 @@ class WhatsAppAccessibilityService : AccessibilityService() {
     }
 
     private fun loadSelectableMessages() {
-        val root = rootInActiveWindow ?: return
+        val root = findWhatsAppRoot() ?: return
         val screenWidth = resources.displayMetrics.widthPixels
         val parsed = WhatsAppNodeParser.parseScreen(root, screenWidth)
         val latestAny = parsed.parsedMessages.lastOrNull()
@@ -375,7 +436,7 @@ class WhatsAppAccessibilityService : AccessibilityService() {
     }
 
     private fun handleInsertTextToWhatsApp(text: String) {
-        val root = rootInActiveWindow
+        val root = findWhatsAppRoot()
         val inputNode = WhatsAppNodeParser.findInputNode(root)
         if (inputNode != null) {
             val prev = inputNode.text?.toString()?.trim().orEmpty()
@@ -401,7 +462,7 @@ class WhatsAppAccessibilityService : AccessibilityService() {
     }
 
     private fun handleTranslateOutgoing() {
-        val root = rootInActiveWindow ?: return
+        val root = findWhatsAppRoot() ?: return
         val inputNode = WhatsAppNodeParser.findInputNode(root)
         val draft = inputNode?.text?.toString()?.trim().orEmpty()
 
@@ -431,7 +492,7 @@ class WhatsAppAccessibilityService : AccessibilityService() {
             )
 
             result.onSuccess { translated ->
-                val freshInput = WhatsAppNodeParser.findInputNode(rootInActiveWindow)
+                val freshInput = WhatsAppNodeParser.findInputNode(findWhatsAppRoot())
                 if (freshInput != null && setNodeText(freshInput, translated)) {
                     lastOriginalDraft = draft
                     overlayManager.updateState {
@@ -462,7 +523,7 @@ class WhatsAppAccessibilityService : AccessibilityService() {
 
     private fun handleUndoOutgoing() {
         val original = lastOriginalDraft ?: return
-        val freshInput = WhatsAppNodeParser.findInputNode(rootInActiveWindow)
+        val freshInput = WhatsAppNodeParser.findInputNode(findWhatsAppRoot())
         if (freshInput != null && setNodeText(freshInput, original)) {
             lastOriginalDraft = null
             overlayManager.updateState {

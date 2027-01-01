@@ -140,11 +140,13 @@ class GeminiTranslationEngine {
         if (apiKey.isBlank()) {
             return@withContext Result.failure(IllegalStateException("Masukkan API Key di tab Pengaturan"))
         }
+        val peerName = SupportedLanguages.promptName(peerLang)
+        val nativeName = SupportedLanguages.promptName(nativeLang)
         val prompt = """
             Give 3 short, polite, natural WhatsApp reply suggestions to the message below.
-            Write each reply in ${SupportedLanguages.label(peerLang)} ($peerLang) and provide its meaning in ${SupportedLanguages.label(nativeLang)} ($nativeLang).
+            Write each reply in $peerName and provide its meaning in $nativeName.
             Return EXACTLY 3 lines in this format (no numbering, no markdown):
-            <reply in $peerLang> || <meaning in $nativeLang>
+            <reply in $peerName> || <meaning in $nativeName>
 
             Incoming message:
             $incomingMessage
@@ -207,6 +209,11 @@ class GeminiTranslationEngine {
         model: String,
         endpointUrl: String
     ): Result<String> {
+        if (!endpointUrl.startsWith("http://", ignoreCase = true) &&
+            !endpointUrl.startsWith("https://", ignoreCase = true)
+        ) {
+            return Result.failure(IllegalArgumentException("Endpoint URL tidak valid, harus diawali https://"))
+        }
         return when {
             endpointUrl.contains("generativelanguage.googleapis.com", ignoreCase = true) ||
                 endpointUrl.contains(":generateContent", ignoreCase = true) -> {

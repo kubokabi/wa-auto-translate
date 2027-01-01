@@ -121,10 +121,9 @@ object WhatsAppNodeParser {
                 val text = node.text?.toString()?.trim() ?: continue
                 if (text != chatTitle && text != currentInput && MessageFilter.isTranslatableMessage(text) && seen.add(text)) {
                     node.getBoundsInScreen(rect)
-                    // Incoming bubbles align closer to the left edge than the right edge
-                    val leftMargin = rect.left
-                    val rightMargin = (screenWidthPx - rect.right).coerceAtLeast(0)
-                    val isIncoming = leftMargin <= rightMargin || rect.left < halfScreen / 2
+                    // Use horizontal bubble center so long outgoing bubbles are not misclassified
+                    val centerX = (rect.left + rect.right) / 2
+                    val isIncoming = centerX <= halfScreen
                     results.add(ParsedMessageNode(text = text, isIncoming = isIncoming))
                 }
             }
@@ -155,7 +154,7 @@ object WhatsAppNodeParser {
             ) {
                 val rect = Rect()
                 node.getBoundsInScreen(rect)
-                val isIncoming = rect.left <= (screenWidthPx - rect.right).coerceAtLeast(0)
+                val isIncoming = ((rect.left + rect.right) / 2) <= (screenWidthPx / 2)
                 out.add(ParsedMessageNode(text = text, isIncoming = isIncoming))
             }
         }
