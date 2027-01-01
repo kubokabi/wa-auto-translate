@@ -41,6 +41,7 @@ class FloatingOverlayManager(
     private val onCopyText: (String) -> Unit,
     private val onSendMiniChat: (String) -> Unit,
     private val onTranslateOutgoingClick: () -> Unit,
+    private val onSwapDirectionClick: () -> Unit,
     private val onUndoOutgoingClick: () -> Unit,
     private val onTargetLangSelected: (String) -> Unit
 ) {
@@ -91,6 +92,8 @@ class FloatingOverlayManager(
     private lateinit var chatSendBtn: ImageView
 
     fun isPanelExpanded(): Boolean = isExpanded
+
+    fun isChatModeActive(): Boolean = isExpanded && isChatMode
 
     fun show() {
         mainHandler.post {
@@ -379,6 +382,15 @@ class FloatingOverlayManager(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(10), dp(4), dp(10), dp(10))
         }
+        val swapDirectionBtn = ImageView(context).apply {
+            setImageResource(R.drawable.ic_swap_horiz)
+            setColorFilter(Color.parseColor("#00A884"))
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = roundedBg(Color.parseColor("#1F2C34"), dp(10).toFloat(), Color.parseColor("#2A3942"), dp(1))
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(8) }
+            setOnClickListener { onSwapDirectionClick() }
+        }
+
         outgoingBtn = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -403,6 +415,7 @@ class FloatingOverlayManager(
             layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginStart = dp(8) }
             setOnClickListener { onUndoOutgoingClick() }
         }
+        actionBar.addView(swapDirectionBtn)
         actionBar.addView(outgoingBtn)
         actionBar.addView(outgoingUndoBtn)
 
@@ -477,14 +490,16 @@ class FloatingOverlayManager(
         val state = currentState
         val nativeCode = state.nativeLang.uppercase()
         val peerCode = state.activePeerLang.uppercase()
+        val outFromCode = state.outgoingSourceLang.uppercase()
+        val outToCode = state.outgoingTargetLang.uppercase()
 
         collapsedBar.visibility = if (isExpanded) View.GONE else View.VISIBLE
         expandedCard.visibility = if (isExpanded) View.VISIBLE else View.GONE
 
         collapsedLangLabel.text = peerCode
         quickTypingBtn.visibility = if (!isExpanded && state.isTyping) View.VISIBLE else View.GONE
-        quickTypingFrom.text = nativeCode
-        quickTypingTo.text = peerCode
+        quickTypingFrom.text = outFromCode
+        quickTypingTo.text = outToCode
         quickUndoBtn.visibility = if (!isExpanded && state.canUndoOutgoing) View.VISIBLE else View.GONE
 
         // Header switch between Translate and AI Chat
@@ -496,7 +511,7 @@ class FloatingOverlayManager(
         translateBody.visibility = if (!isChatMode) View.VISIBLE else View.GONE
         chatBody.visibility = if (isChatMode) View.VISIBLE else View.GONE
 
-        headerPeerCode.text = peerCode
+        headerPeerCode.text = "AUTO ($peerCode)"
         headerNativeCode.text = nativeCode
         langPickerScroll.visibility = if (showLangPicker && isExpanded && !isChatMode) View.VISIBLE else View.GONE
 
@@ -507,8 +522,8 @@ class FloatingOverlayManager(
             statusView.visibility = View.GONE
         }
 
-        outgoingFrom.text = if (state.isTranslatingOutgoing) "..." else nativeCode
-        outgoingTo.text = peerCode
+        outgoingFrom.text = if (state.isTranslatingOutgoing) "..." else outFromCode
+        outgoingTo.text = outToCode
         outgoingBtn.isEnabled = !state.isTranslatingOutgoing
         outgoingUndoBtn.visibility = if (state.canUndoOutgoing) View.VISIBLE else View.GONE
 
@@ -583,27 +598,29 @@ class FloatingOverlayManager(
                     }
                     row.addView(transView)
 
-                    // Compact Smart Reply trigger chip
-                    val smartBtn = LinearLayout(context).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
-                        setPadding(dp(8), dp(4), dp(10), dp(4))
-                        background = roundedBg(Color.parseColor("#111B21"), dp(10).toFloat(), Color.parseColor("#00A884"), dp(1))
-                        layoutParams = LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.WRAP_CONTENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT
-                        ).apply { topMargin = dp(6) }
-                        setOnClickListener { onRequestSmartReplies(item) }
+                    // Show Smart Reply button ONLY on the active/selected message to keep card clean
+                    if (item.id == state.selectedMessageId) {
+                        val smartBtn = LinearLayout(context).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            setPadding(dp(8), dp(4), dp(10), dp(4))
+                            background = roundedBg(Color.parseColor("#111B21"), dp(10).toFloat(), Color.parseColor("#00A884"), dp(1))
+                            layoutParams = LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.WRAP_CONTENT,
+                                LinearLayout.LayoutParams.WRAP_CONTENT
+                            ).apply { topMargin = dp(6) }
+                            setOnClickListener { onRequestSmartReplies(item) }
+                        }
+                        smartBtn.addView(vectorIcon(R.drawable.ic_auto_awesome, 13, Color.parseColor("#00A884")))
+                        smartBtn.addView(TextView(context).apply {
+                            text = "Saran Balas"
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                            setTextColor(Color.parseColor("#00A884"))
+                            setTypeface(null, Typeface.BOLD)
+                            setPadding(dp(5), 0, 0, 0)
+                        })
+                        row.addView(smartBtn)
                     }
-                    smartBtn.addView(vectorIcon(R.drawable.ic_auto_awesome, 13, Color.parseColor("#00A884")))
-                    smartBtn.addView(TextView(context).apply {
-                        text = "Saran Balas"
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                        setTextColor(Color.parseColor("#00A884"))
-                        setTypeface(null, Typeface.BOLD)
-                        setPadding(dp(5), 0, 0, 0)
-                    })
-                    row.addView(smartBtn)
                 }
             }
 

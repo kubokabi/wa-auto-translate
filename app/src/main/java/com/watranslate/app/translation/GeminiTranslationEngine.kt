@@ -344,12 +344,12 @@ class GeminiTranslationEngine {
     }
 
     companion object {
-        const val DEFAULT_MODEL = "gemini-flash-latest"
+        const val DEFAULT_MODEL = "gemini-3.1-flash-lite"
         const val DEFAULT_ENDPOINT_URL =
             "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
         val PROVIDER_PRESETS = listOf(
-            AiProviderPreset("Gemini", DEFAULT_ENDPOINT_URL, "gemini-flash-latest"),
+            AiProviderPreset("Gemini", DEFAULT_ENDPOINT_URL, "gemini-3.1-flash-lite"),
             AiProviderPreset("OpenAI", "https://api.openai.com/v1/chat/completions", "gpt-4o-mini"),
             AiProviderPreset("Groq", "https://api.groq.com/openai/v1/chat/completions", "llama-3.3-70b-versatile"),
             AiProviderPreset("OpenRouter", "https://openrouter.ai/api/v1/chat/completions", "google/gemini-2.0-flash-001"),
@@ -358,9 +358,9 @@ class GeminiTranslationEngine {
         )
 
         val PRESET_MODELS = listOf(
+            "gemini-3.1-flash-lite",
             "gemini-flash-latest",
-            "gemini-3.8-flash",
-            "gemini-3.5-flash"
+            "gemini-3.8-flash"
         )
 
         fun parseAutoDetectResponse(raw: String, fallbackLang: String): AutoTranslatedResult {

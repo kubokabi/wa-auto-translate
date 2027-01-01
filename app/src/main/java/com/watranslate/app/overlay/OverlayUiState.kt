@@ -18,6 +18,8 @@ data class OverlayUiState(
     val chatTitle: String = "",
     val nativeLang: String = "id",
     val activePeerLang: String = "ar",
+    val isDirectionSwapped: Boolean = false,
+    val selectedMessageId: String? = null,
     val messages: List<SelectableMessageItem> = emptyList(),
     val smartReplies: List<SmartReplyOption> = emptyList(),
     val isLoadingSmartReplies: Boolean = false,
@@ -26,4 +28,10 @@ data class OverlayUiState(
     val statusMessage: String? = null,
     val canUndoOutgoing: Boolean = false,
     val isTranslatingOutgoing: Boolean = false
-)
+) {
+    val outgoingSourceLang: String
+        get() = if (isDirectionSwapped) activePeerLang else nativeLang
+
+    val outgoingTargetLang: String
+        get() = if (isDirectionSwapped) nativeLang else activePeerLang
+}

@@ -1,16 +1,24 @@
 package com.watranslate.app.accessibility
 
+import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
+
+data class ParsedMessageNode(
+    val text: String,
+    val isIncoming: Boolean
+)
 
 data class ParsedWhatsAppScreen(
     val isInChatRoom: Boolean,
     val chatTitle: String,
     val visibleMessages: List<String>,
+    val incomingMessages: List<String>,
     val inputText: String
 )
 
 /**
  * Safely parses visible WhatsApp / WA Business AccessibilityNodeInfo trees.
+ * Uses screen bounds to separate incoming messages (left) from outgoing sent messages (right).
  * Strictly read-only — never searches for or interacts with the Send button.
  */
 object WhatsAppNodeParser {
@@ -32,9 +40,9 @@ object WhatsAppNodeParser {
         "com.whatsapp.w4b:id/caption"
     )
 
-    fun parseScreen(root: AccessibilityNodeInfo?): ParsedWhatsAppScreen {
+    fun parseScreen(root: AccessibilityNodeInfo?, screenWidthPx: Int = 1080): ParsedWhatsAppScreen {
         if (root == null) {
-            return ParsedWhatsAppScreen(false, "", emptyList(), "")
+            return ParsedWhatsAppScreen(false, "", emptyList(), emptyList(), "")
         }
 
         val inputNode = findInputNode(root)
@@ -42,18 +50,22 @@ object WhatsAppNodeParser {
         val isInChatRoom = inputNode != null || chatTitle.isNotBlank()
 
         if (!isInChatRoom) {
-            return ParsedWhatsAppScreen(false, "", emptyList(), "")
+            return ParsedWhatsAppScreen(false, "", emptyList(), emptyList(), "")
         }
 
         val rawInputText = inputNode?.text?.toString().orEmpty()
         val inputHint = inputNode?.hintText?.toString().orEmpty()
         val cleanInput = if (rawInputText.equals(inputHint, ignoreCase = true)) "" else rawInputText
 
-        val messages = extractVisibleMessages(root, chatTitle, cleanInput)
+        val parsedNodes = extractVisibleMessages(root, chatTitle, cleanInput, screenWidthPx)
+        val allTexts = parsedNodes.map { it.text }
+        val incomingTexts = parsedNodes.filter { it.isIncoming }.map { it.text }
+
         return ParsedWhatsAppScreen(
             isInChatRoom = true,
             chatTitle = chatTitle.ifBlank { "Chat Aktif" },
-            visibleMessages = messages,
+            visibleMessages = allTexts,
+            incomingMessages = incomingTexts.ifEmpty { allTexts },
             inputText = cleanInput
         )
     }
@@ -93,48 +105,61 @@ object WhatsAppNodeParser {
     private fun extractVisibleMessages(
         root: AccessibilityNodeInfo,
         chatTitle: String,
-        currentInput: String
-    ): List<String> {
-        val collected = LinkedHashSet<String>()
+        currentInput: String,
+        screenWidthPx: Int
+    ): List<ParsedMessageNode> {
+        val seen = LinkedHashSet<String>()
+        val results = mutableListOf<ParsedMessageNode>()
+        val rect = Rect()
+        val halfScreen = screenWidthPx / 2
 
-        // Primary path: official WhatsApp message_text & caption view IDs
         for (id in messageTextIds) {
             val nodes = root.findAccessibilityNodeInfosByViewId(id) ?: continue
             for (node in nodes) {
                 val text = node.text?.toString()?.trim() ?: continue
-                if (text != chatTitle && text != currentInput && MessageFilter.isTranslatableMessage(text)) {
-                    collected.add(text)
+                if (text != chatTitle && text != currentInput && MessageFilter.isTranslatableMessage(text) && seen.add(text)) {
+                    node.getBoundsInScreen(rect)
+                    // Incoming bubbles align closer to the left edge than the right edge
+                    val leftMargin = rect.left
+                    val rightMargin = (screenWidthPx - rect.right).coerceAtLeast(0)
+                    val isIncoming = leftMargin <= rightMargin || rect.left < halfScreen / 2
+                    results.add(ParsedMessageNode(text = text, isIncoming = isIncoming))
                 }
             }
         }
 
-        // Fallback path if WhatsApp changes view IDs in a future update
-        if (collected.isEmpty()) {
-            collectFallbackTexts(root, chatTitle, currentInput, collected)
+        if (results.isEmpty()) {
+            collectFallbackTexts(root, chatTitle, currentInput, screenWidthPx, seen, results)
         }
 
-        return collected.toList()
+        return results
     }
 
     private fun collectFallbackTexts(
         node: AccessibilityNodeInfo,
         chatTitle: String,
         currentInput: String,
-        out: MutableSet<String>
+        screenWidthPx: Int,
+        seen: MutableSet<String>,
+        out: MutableList<ParsedMessageNode>
     ) {
         if (!node.isEditable && node.className?.toString() == "android.widget.TextView") {
             val text = node.text?.toString()?.trim()
             if (!text.isNullOrBlank() &&
                 text != chatTitle &&
                 text != currentInput &&
-                MessageFilter.isTranslatableMessage(text)
+                MessageFilter.isTranslatableMessage(text) &&
+                seen.add(text)
             ) {
-                out.add(text)
+                val rect = Rect()
+                node.getBoundsInScreen(rect)
+                val isIncoming = rect.left <= (screenWidthPx - rect.right).coerceAtLeast(0)
+                out.add(ParsedMessageNode(text = text, isIncoming = isIncoming))
             }
         }
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-            collectFallbackTexts(child, chatTitle, currentInput, out)
+            collectFallbackTexts(child, chatTitle, currentInput, screenWidthPx, seen, out)
         }
     }
 }
