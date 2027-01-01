@@ -228,12 +228,12 @@ class WhatsAppAccessibilityService : AccessibilityService() {
                 lastOriginalDraft = null
             }
 
-            val shouldShow = !currentSettings.showOnlyWhenTyping || isTyping || lastOriginalDraft != null
-            if (shouldShow) overlayManager.show() else overlayManager.hide()
+            // Always show the capsule inside a WhatsApp chat room so Drag & Drop to any bubble works anytime
+            overlayManager.show()
 
             overlayManager.updateState {
                 it.copy(
-                    isVisible = shouldShow,
+                    isVisible = true,
                     isTyping = isTyping,
                     chatTitle = currentChatTitle,
                     nativeLang = currentSettings.nativeLanguage,
@@ -300,7 +300,14 @@ class WhatsAppAccessibilityService : AccessibilityService() {
     private fun handleDropOnBubble(rawX: Int, rawY: Int) {
         val root = findWhatsAppRoot() ?: return
         val screenWidth = resources.displayMetrics.widthPixels
-        val hit = WhatsAppNodeParser.findMessageBubbleAt(root, rawX, rawY, screenWidth) ?: return
+        val hit = WhatsAppNodeParser.findMessageBubbleAt(root, rawX, rawY, screenWidth)
+        if (hit == null) {
+            // Only show a subtle hint if dropped near the center chat area (not when parking on screen edge)
+            if (rawX in (screenWidth / 6)..(screenWidth * 5 / 6)) {
+                overlayManager.showInlineTooltip("Lepas kapsul tepat di atas teks pesan WA", null)
+            }
+            return
+        }
 
         overlayManager.showInlineTooltip("Menerjemahkan...", hit.bounds)
         serviceScope.launch {

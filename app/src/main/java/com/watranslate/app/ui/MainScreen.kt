@@ -385,14 +385,6 @@ fun MainScreen(
                         checked = settings.isEnabled && hasAccessibilityPermission,
                         onCheckedChange = onToggleEnabled
                     )
-                    SubtleDivider()
-                    BigTechSwitchRow(
-                        icon = Icons.Rounded.Keyboard,
-                        title = "Hanya saat mengetik",
-                        subtitle = "Bullet muncul otomatis saat mengetik",
-                        checked = settings.showOnlyWhenTyping,
-                        onCheckedChange = onToggleOnlyWhenTyping
-                    )
                 }
 
                 // Group 2: Izin
@@ -508,7 +500,7 @@ fun MainScreen(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(16.dp))
-                                        .background(Color(0xFF00A884))
+                                        .background(Color(0xFF2563EB))
                                         .padding(horizontal = 10.dp, vertical = 4.dp)
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {

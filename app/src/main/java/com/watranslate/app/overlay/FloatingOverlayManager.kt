@@ -331,8 +331,8 @@ class FloatingOverlayManager(
                 startCapsulePulse()
             }
             1 -> {
-                // Typing active (Bright Emerald + pulse: ID -> AR)
-                pill.background = roundedBg(Color.parseColor("#00A884"), dp(22).toFloat(), Color.WHITE, dp(2))
+                // Typing active (Vibrant Blue + pulse: ID -> AR — stands out clearly against green WhatsApp UI!)
+                pill.background = roundedBg(Color.parseColor("#2563EB"), dp(22).toFloat(), Color.WHITE, dp(2))
                 capsuleIcon?.setColorFilter(Color.WHITE)
                 capsuleFromText?.apply {
                     text = nativeBadge
@@ -351,11 +351,13 @@ class FloatingOverlayManager(
                 startCapsulePulse()
             }
             else -> {
-                // Idle (Theme-aware clean capsule showing detected peer language, e.g. "AR" / "EN")
+                // Idle (Neutral theme-aware capsule showing detected peer language, e.g. "AR" / "EN")
                 val fill = if (dark) Color.parseColor("#1F2C34") else Color.WHITE
-                val textCol = if (dark) Color.parseColor("#E9EDEF") else Color.parseColor("#075E54")
-                pill.background = roundedBg(fill, dp(22).toFloat(), Color.parseColor("#00A884"), dp(2))
-                capsuleIcon?.setColorFilter(Color.parseColor("#00A884"))
+                val stroke = if (dark) Color.parseColor("#475569") else Color.parseColor("#CBD5E1")
+                val textCol = if (dark) Color.parseColor("#E9EDEF") else Color.parseColor("#0F172A")
+                val iconCol = if (dark) Color.parseColor("#94A3B8") else Color.parseColor("#475569")
+                pill.background = roundedBg(fill, dp(22).toFloat(), stroke, dp(1))
+                capsuleIcon?.setColorFilter(iconCol)
                 capsuleFromText?.visibility = View.GONE
                 capsuleArrowIcon?.visibility = View.GONE
                 capsuleToText?.apply {
@@ -416,7 +418,7 @@ class FloatingOverlayManager(
         }
 
         view.setOnTouchListener { _, event ->
-            when (event.action) {
+            when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     initialX = params.x
                     initialY = params.y
@@ -431,9 +433,13 @@ class FloatingOverlayManager(
                     val dx = (event.rawX - initialTouchX).toInt()
                     val dy = (event.rawY - initialTouchY).toInt()
                     if (abs(dx) > 10 || abs(dy) > 10) {
-                        moved = true
-                        view.alpha = 0.82f
-                        mainHandler.removeCallbacks(longPressRunnable)
+                        if (!moved) {
+                            moved = true
+                            mainHandler.removeCallbacks(longPressRunnable)
+                            view.alpha = 0.85f
+                            view.scaleX = 1.06f
+                            view.scaleY = 1.06f
+                        }
                     }
                     params.x = initialX + dx
                     params.y = initialY + dy
@@ -448,7 +454,9 @@ class FloatingOverlayManager(
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     mainHandler.removeCallbacks(longPressRunnable)
                     view.alpha = 1f
-                    if (event.action == MotionEvent.ACTION_UP) {
+                    view.scaleX = 1f
+                    view.scaleY = 1f
+                    if (event.actionMasked == MotionEvent.ACTION_UP) {
                         if (!moved && !longPressed) {
                             onTranslateOutgoingClick()
                         } else if (moved) {

@@ -88,11 +88,12 @@ object WhatsAppNodeParser {
         screenWidthPx: Int = 1080
     ): BubbleHitResult? {
         val parsed = parseScreen(root, screenWidthPx)
-        if (!parsed.isInChatRoom || parsed.parsedMessages.isEmpty()) return null
+        val validMessages = parsed.parsedMessages.filter { it.bounds.width() > 0 && it.bounds.height() > 0 }
+        if (!parsed.isInChatRoom || validMessages.isEmpty()) return null
 
-        val pad = 28
-        // 1. Direct hit (with generous touch padding)
-        val direct = parsed.parsedMessages.firstOrNull { node ->
+        val pad = 40
+        // 1. Direct hit (with generous touch padding around the text node)
+        val direct = validMessages.firstOrNull { node ->
             val b = node.bounds
             rawX in (b.left - pad)..(b.right + pad) && rawY in (b.top - pad)..(b.bottom + pad)
         }
@@ -100,16 +101,26 @@ object WhatsAppNodeParser {
             return BubbleHitResult(direct.text, Rect(direct.bounds), direct.isIncoming)
         }
 
-        // 2. Fallback: nearest bubble vertically within 96px
-        val nearest = parsed.parsedMessages.minByOrNull { node ->
-            val centerY = (node.bounds.top + node.bounds.bottom) / 2
-            kotlin.math.abs(centerY - rawY)
+        // 2. Row-band match: in WhatsApp each message occupies its own vertical band,
+        // so dropping anywhere horizontally on that row (including short 1-word bubbles or tall multi-line bubbles) hits reliably.
+        fun verticalDist(y: Int, r: Rect): Int = when {
+            y in r.top..r.bottom -> 0
+            y < r.top -> r.top - y
+            else -> y - r.bottom
         }
-        if (nearest != null) {
-            val centerY = (nearest.bounds.top + nearest.bounds.bottom) / 2
-            if (kotlin.math.abs(centerY - rawY) <= 96) {
-                return BubbleHitResult(nearest.text, Rect(nearest.bounds), nearest.isIncoming)
-            }
+
+        fun horizontalDist(x: Int, r: Rect): Int = when {
+            x in r.left..r.right -> 0
+            x < r.left -> r.left - x
+            else -> x - r.right
+        }
+
+        val nearest = validMessages.minWithOrNull(
+            compareBy<ParsedMessageNode> { verticalDist(rawY, it.bounds) }
+                .thenBy { horizontalDist(rawX, it.bounds) }
+        )
+        if (nearest != null && verticalDist(rawY, nearest.bounds) <= 72) {
+            return BubbleHitResult(nearest.text, Rect(nearest.bounds), nearest.isIncoming)
         }
         return null
     }
