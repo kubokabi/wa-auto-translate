@@ -551,19 +551,29 @@ class FloatingOverlayManager(
 
         state.messages.forEachIndexed { idx, item ->
             val isTranslated = !item.translatedText.isNullOrBlank()
+            val bgHex = when {
+                !item.isIncoming && isTranslated -> "#005C4B"
+                !item.isIncoming -> "#073E34"
+                isTranslated -> "#1F2C34"
+                else -> "#17232A"
+            }
+            val borderHex = if (isTranslated) "#00A884" else "#2A3942"
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(10), dp(8), dp(10), dp(8))
                 background = roundedBg(
-                    fillColor = Color.parseColor(if (isTranslated) "#1F2C34" else "#17232A"),
+                    fillColor = Color.parseColor(bgHex),
                     radiusPx = dp(10).toFloat(),
-                    strokeColor = Color.parseColor(if (isTranslated) "#00A884" else "#2A3942"),
+                    strokeColor = Color.parseColor(borderHex),
                     strokeWidthPx = dp(1)
                 )
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { if (idx > 0) topMargin = dp(6) }
+                ).apply {
+                    if (idx > 0) topMargin = dp(6)
+                    if (item.isIncoming) marginEnd = dp(18) else marginStart = dp(18)
+                }
                 setOnClickListener {
                     if (!item.isTranslating) onMessageSelected(item)
                 }
@@ -598,8 +608,8 @@ class FloatingOverlayManager(
                     }
                     row.addView(transView)
 
-                    // Show Smart Reply button ONLY on the active/selected message to keep card clean
-                    if (item.id == state.selectedMessageId) {
+                    // Show Smart Reply button ONLY on the active incoming message from peer
+                    if (item.isIncoming && item.id == state.selectedMessageId) {
                         val smartBtn = LinearLayout(context).apply {
                             orientation = LinearLayout.HORIZONTAL
                             gravity = Gravity.CENTER_VERTICAL

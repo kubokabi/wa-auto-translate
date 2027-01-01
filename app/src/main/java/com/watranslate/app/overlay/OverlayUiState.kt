@@ -7,6 +7,7 @@ data class SelectableMessageItem(
     val id: String,
     val originalText: String,
     val snippet: String,
+    val isIncoming: Boolean = true,
     val detectedLang: String? = null,
     val translatedText: String? = null,
     val isTranslating: Boolean = false

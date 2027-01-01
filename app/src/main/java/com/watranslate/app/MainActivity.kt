@@ -41,6 +41,7 @@ class MainActivity : ComponentActivity() {
                 var hasAccessibility by remember { mutableStateOf(PermissionUtils.isAccessibilityServiceEnabled(this)) }
 
                 var availableUpdate by remember { mutableStateOf<ReleaseInfo?>(null) }
+                var showUpdateDialog by remember { mutableStateOf(false) }
                 var isCheckingUpdate by remember { mutableStateOf(false) }
                 var updateDownloadProgress by remember { mutableStateOf<Int?>(null) }
                 var isTestingAi by remember { mutableStateOf(false) }
@@ -67,16 +68,16 @@ class MainActivity : ComponentActivity() {
                 fun runUpdateCheck(silent: Boolean) {
                     scope.launch {
                         isCheckingUpdate = true
+                        if (!silent) showMessage("Mengecek update...")
                         val result = AppUpdater.checkForUpdate(BuildConfig.VERSION_NAME)
                         isCheckingUpdate = false
                         result.fold(
                             onSuccess = { release ->
                                 availableUpdate = release
-                                if (!silent) {
-                                    showMessage(
-                                        if (release != null) "Update v${release.versionName} tersedia"
-                                        else "Sudah versi terbaru (v${BuildConfig.VERSION_NAME})"
-                                    )
+                                if (release != null && !silent) {
+                                    showUpdateDialog = true
+                                } else if (!silent) {
+                                    showMessage("Sudah versi terbaru (v${BuildConfig.VERSION_NAME})")
                                 }
                             },
                             onFailure = { err ->
@@ -100,6 +101,7 @@ class MainActivity : ComponentActivity() {
                     hasAccessibilityPermission = hasAccessibility,
                     currentVersion = BuildConfig.VERSION_NAME,
                     availableUpdate = availableUpdate,
+                    showUpdateDialog = showUpdateDialog,
                     isCheckingUpdate = isCheckingUpdate,
                     updateDownloadProgress = updateDownloadProgress,
                     isTestingAi = isTestingAi,
@@ -111,6 +113,7 @@ class MainActivity : ComponentActivity() {
                         scope.launch { app.preferencesRepository.setShowOnlyWhenTyping(onlyTyping) }
                     },
                     onCheckUpdate = { runUpdateCheck(silent = false) },
+                    onDismissUpdateDialog = { showUpdateDialog = false },
                     onInstallUpdate = { release ->
                         if (!AppUpdater.canInstallPackages(this)) {
                             showMessage("Izinkan install dari sumber ini, lalu tap Update lagi")
@@ -143,6 +146,12 @@ class MainActivity : ComponentActivity() {
                     },
                     onSelectDefaultTargetLanguage = { code ->
                         scope.launch { app.preferencesRepository.setDefaultTargetLanguage(code) }
+                    },
+                    onSelectTranslationStyle = { style ->
+                        scope.launch {
+                            app.preferencesRepository.setTranslationStyle(style)
+                            showMessage(if (style == "polite") "Gaya: Sopan" else "Gaya: Faktual (Apa Adanya)")
+                        }
                     },
                     onSaveAiConfig = { url, model, key ->
                         scope.launch {

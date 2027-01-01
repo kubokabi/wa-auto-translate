@@ -11,6 +11,7 @@ data class ParsedMessageNode(
 data class ParsedWhatsAppScreen(
     val isInChatRoom: Boolean,
     val chatTitle: String,
+    val parsedMessages: List<ParsedMessageNode>,
     val visibleMessages: List<String>,
     val incomingMessages: List<String>,
     val inputText: String
@@ -42,7 +43,7 @@ object WhatsAppNodeParser {
 
     fun parseScreen(root: AccessibilityNodeInfo?, screenWidthPx: Int = 1080): ParsedWhatsAppScreen {
         if (root == null) {
-            return ParsedWhatsAppScreen(false, "", emptyList(), emptyList(), "")
+            return ParsedWhatsAppScreen(false, "", emptyList(), emptyList(), emptyList(), "")
         }
 
         val inputNode = findInputNode(root)
@@ -50,7 +51,7 @@ object WhatsAppNodeParser {
         val isInChatRoom = inputNode != null || chatTitle.isNotBlank()
 
         if (!isInChatRoom) {
-            return ParsedWhatsAppScreen(false, "", emptyList(), emptyList(), "")
+            return ParsedWhatsAppScreen(false, "", emptyList(), emptyList(), emptyList(), "")
         }
 
         val rawInputText = inputNode?.text?.toString().orEmpty()
@@ -64,6 +65,7 @@ object WhatsAppNodeParser {
         return ParsedWhatsAppScreen(
             isInChatRoom = true,
             chatTitle = chatTitle.ifBlank { "Chat Aktif" },
+            parsedMessages = parsedNodes,
             visibleMessages = allTexts,
             incomingMessages = incomingTexts.ifEmpty { allTexts },
             inputText = cleanInput

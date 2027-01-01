@@ -45,17 +45,24 @@ class GeminiTranslationEngine {
         targetLang: String,
         apiKey: String,
         model: String = DEFAULT_MODEL,
-        endpointUrl: String = DEFAULT_ENDPOINT_URL
+        endpointUrl: String = DEFAULT_ENDPOINT_URL,
+        style: String = "factual"
     ): Result<AutoTranslatedResult> = withContext(Dispatchers.IO) {
         if (apiKey.isBlank()) {
             return@withContext Result.failure(IllegalStateException("Masukkan API Key di tab Pengaturan"))
         }
         val targetName = englishLanguageName(targetLang)
+        val styleRule = if (style == "polite") {
+            "Use a polite, respectful tone while keeping the exact factual meaning."
+        } else {
+            "Translate strictly, literally, and faithfully according to the exact meaning and tone of the original text. Do NOT soften, censor, exaggerate, or invent words."
+        }
         val prompt = """
-            You are a strict translator.
+            You are a strict, factual translator.
             Task:
             1. Detect the 2-letter ISO-639-1 language code of the input message.
-            2. Translate the input message into natural, accurate $targetName.
+            2. Translate the input message into $targetName.
+            $styleRule
             CRITICAL RULE: The TEXT line MUST be written strictly in $targetName. NEVER paraphrase in the input language or output Arabic script when translating to Indonesian.
             Reply in EXACTLY two lines:
             LANG:<2-letter-code>
@@ -97,14 +104,20 @@ class GeminiTranslationEngine {
         targetLang: String,
         apiKey: String,
         model: String = DEFAULT_MODEL,
-        endpointUrl: String = DEFAULT_ENDPOINT_URL
+        endpointUrl: String = DEFAULT_ENDPOINT_URL,
+        style: String = "factual"
     ): Result<String> = withContext(Dispatchers.IO) {
         if (apiKey.isBlank()) {
             return@withContext Result.failure(IllegalStateException("Masukkan API Key di tab Pengaturan"))
         }
         val srcName = englishLanguageName(sourceLang)
         val tgtName = englishLanguageName(targetLang)
-        val prompt = "Translate this WhatsApp message from $srcName to natural, polite $tgtName. " +
+        val styleRule = if (style == "polite") {
+            "Use a polite, natural tone while preserving the exact meaning."
+        } else {
+            "Translate strictly and faithfully based on the exact meaning and tone of the original text. Do NOT invent greetings, do NOT soften casual interjections (e.g. 'woi' means 'hey' / 'يا هي', NEVER 'welcome'), and keep all numbers and facts exact."
+        }
+        val prompt = "Translate this WhatsApp message from $srcName to $tgtName. $styleRule " +
             "Output ONLY the $tgtName translation with no quotes or extra notes:\n\n$text"
 
         callSinglePrompt(prompt, apiKey, model, endpointUrl)
@@ -252,7 +265,10 @@ class GeminiTranslationEngine {
                 put("contents", contents)
                 put(
                     "generationConfig",
-                    JSONObject().put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+                    JSONObject().apply {
+                        put("temperature", 0.0)
+                        put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+                    }
                 )
             }
 
@@ -363,7 +379,7 @@ class GeminiTranslationEngine {
             val payload = JSONObject().apply {
                 put("model", model)
                 put("messages", arr)
-                put("temperature", 0.3)
+                put("temperature", 0.0)
             }
 
             val request = Request.Builder()

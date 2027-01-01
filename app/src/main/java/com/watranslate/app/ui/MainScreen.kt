@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -72,6 +73,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -106,6 +108,7 @@ fun MainScreen(
     hasAccessibilityPermission: Boolean,
     currentVersion: String,
     availableUpdate: ReleaseInfo?,
+    showUpdateDialog: Boolean,
     isCheckingUpdate: Boolean,
     updateDownloadProgress: Int?,
     isTestingAi: Boolean,
@@ -113,12 +116,14 @@ fun MainScreen(
     onToggleEnabled: (Boolean) -> Unit,
     onToggleOnlyWhenTyping: (Boolean) -> Unit,
     onCheckUpdate: () -> Unit,
+    onDismissUpdateDialog: () -> Unit,
     onInstallUpdate: (ReleaseInfo) -> Unit,
     onOpenOverlaySettings: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     onOpenAppInfoSettings: () -> Unit,
     onSelectNativeLanguage: (String) -> Unit,
     onSelectDefaultTargetLanguage: (String) -> Unit,
+    onSelectTranslationStyle: (String) -> Unit,
     onSaveAiConfig: (url: String, model: String, apiKey: String) -> Unit,
     onTestAiConfig: (url: String, model: String, apiKey: String) -> Unit,
     onSendChatMessage: (String) -> Unit,
@@ -131,6 +136,54 @@ fun MainScreen(
     var apiKeyDraft by remember(settings.geminiApiKey) { mutableStateOf(settings.geminiApiKey) }
     var showApiKey by remember { mutableStateOf(false) }
     var chatDraft by remember { mutableStateOf("") }
+
+    // Center dialog popup so top-right Update icon works visibly on EVERY tab & scroll position
+    if (showUpdateDialog && availableUpdate != null) {
+        AlertDialog(
+            onDismissRequest = { if (updateDownloadProgress == null) onDismissUpdateDialog() },
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.SystemUpdate,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = { Text("Update v${availableUpdate.versionName}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = availableUpdate.changelog,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    if (updateDownloadProgress != null) {
+                        LinearProgressIndicator(
+                            progress = { updateDownloadProgress / 100f },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            text = "Mengunduh... $updateDownloadProgress%",
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { onInstallUpdate(availableUpdate) },
+                    enabled = updateDownloadProgress == null
+                ) {
+                    Text("Update Sekarang")
+                }
+            },
+            dismissButton = {
+                if (updateDownloadProgress == null) {
+                    TextButton(onClick = onDismissUpdateDialog) {
+                        Text("Nanti")
+                    }
+                }
+            }
+        )
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
@@ -628,6 +681,21 @@ fun MainScreen(
                             Spacer(Modifier.width(6.dp))
                             Text("Simpan")
                         }
+                    }
+                }
+
+                CleanCard(icon = Icons.Rounded.Translate, title = "Gaya Terjemahan") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = settings.translationStyle != "polite",
+                            onClick = { onSelectTranslationStyle("factual") },
+                            label = { Text("Faktual (Apa Adanya)") }
+                        )
+                        FilterChip(
+                            selected = settings.translationStyle == "polite",
+                            onClick = { onSelectTranslationStyle("polite") },
+                            label = { Text("Sopan") }
+                        )
                     }
                 }
 

@@ -184,16 +184,16 @@ class WhatsAppAccessibilityService : AccessibilityService() {
                 )
             }
 
-            // Auto-detect ONLY when a genuinely NEW incoming message arrives (0% loop!)
-            val latestIncoming = parsed.incomingMessages.lastOrNull()
-            val incomingKey = if (latestIncoming != null) "$currentChatTitle|$latestIncoming" else ""
+            // Auto-detect ONLY when a genuinely NEW message arrives (0% loop!)
+            val latestAny = parsed.parsedMessages.lastOrNull()
+            val messageKey = if (latestAny != null) "$currentChatTitle|${latestAny.isIncoming}|${latestAny.text}" else ""
             if (overlayManager.isPanelExpanded() &&
                 !overlayManager.isChatModeActive() &&
-                incomingKey.isNotEmpty() &&
-                incomingKey != lastSeenIncomingKey
+                messageKey.isNotEmpty() &&
+                messageKey != lastSeenIncomingKey
             ) {
-                lastSeenIncomingKey = incomingKey
-                applyIncomingMessages(parsed.incomingMessages)
+                lastSeenIncomingKey = messageKey
+                applyTwoWayMessages(parsed.parsedMessages)
             }
         }
     }
@@ -202,42 +202,44 @@ class WhatsAppAccessibilityService : AccessibilityService() {
         val root = rootInActiveWindow ?: return
         val screenWidth = resources.displayMetrics.widthPixels
         val parsed = WhatsAppNodeParser.parseScreen(root, screenWidth)
-        val latestIncoming = parsed.incomingMessages.lastOrNull()
-        if (latestIncoming != null) {
-            lastSeenIncomingKey = "$currentChatTitle|$latestIncoming"
+        val latestAny = parsed.parsedMessages.lastOrNull()
+        if (latestAny != null) {
+            lastSeenIncomingKey = "$currentChatTitle|${latestAny.isIncoming}|${latestAny.text}"
         }
-        applyIncomingMessages(parsed.incomingMessages)
+        applyTwoWayMessages(parsed.parsedMessages)
     }
 
-    private fun applyIncomingMessages(allIncoming: List<String>) {
+    private fun applyTwoWayMessages(allNodes: List<ParsedMessageNode>) {
         val nativeLang = currentSettings.nativeLanguage
-        val incoming = allIncoming.takeLast(4)
+        val style = currentSettings.translationStyle
+        val recent = allNodes.takeLast(5)
 
-        val items = incoming.map { msg ->
-            val cached = app.translationCoordinator.getCachedIncoming(nativeLang, msg)
+        val items = recent.map { node ->
+            val cached = app.translationCoordinator.getCachedIncoming(nativeLang, node.text, style)
             SelectableMessageItem(
-                id = msg.hashCode().toString(),
-                originalText = msg,
-                snippet = MessageFilter.cleanSnippet(msg, 120),
+                id = "${node.isIncoming}_${node.text.hashCode()}",
+                originalText = node.text,
+                snippet = MessageFilter.cleanSnippet(node.text, 120),
+                isIncoming = node.isIncoming,
                 detectedLang = cached?.detectedLang,
                 translatedText = cached?.translatedText,
                 isTranslating = false
             )
         }
 
-        val latest = items.lastOrNull()
+        // Auto-select & translate ONLY the latest incoming message from peer (0% loop!)
+        val latestIncoming = items.lastOrNull { it.isIncoming } ?: items.lastOrNull()
         overlayManager.updateState {
             it.copy(
                 messages = items,
-                selectedMessageId = latest?.id,
+                selectedMessageId = latestIncoming?.id,
                 smartReplies = emptyList(),
                 statusMessage = null
             )
         }
 
-        // Auto-detect & translate ONLY the latest new incoming message once (zero loop!)
-        if (latest != null && latest.translatedText.isNullOrBlank()) {
-            translateSelectedMessage(latest)
+        if (latestIncoming != null && latestIncoming.translatedText.isNullOrBlank()) {
+            translateSelectedMessage(latestIncoming)
         }
     }
 
@@ -260,7 +262,8 @@ class WhatsAppAccessibilityService : AccessibilityService() {
                 targetLang = nativeLang,
                 apiKey = currentSettings.geminiApiKey,
                 model = currentSettings.geminiModel,
-                endpointUrl = currentSettings.aiEndpointUrl
+                endpointUrl = currentSettings.aiEndpointUrl,
+                style = currentSettings.translationStyle
             )
 
             result.fold(
@@ -423,7 +426,8 @@ class WhatsAppAccessibilityService : AccessibilityService() {
                 targetLang = targetLang,
                 apiKey = currentSettings.geminiApiKey,
                 model = currentSettings.geminiModel,
-                endpointUrl = currentSettings.aiEndpointUrl
+                endpointUrl = currentSettings.aiEndpointUrl,
+                style = currentSettings.translationStyle
             )
 
             result.onSuccess { translated ->

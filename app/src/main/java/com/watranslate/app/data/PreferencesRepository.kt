@@ -22,6 +22,7 @@ data class UserSettings(
     val geminiApiKey: String = "",
     val geminiModel: String = GeminiTranslationEngine.DEFAULT_MODEL,
     val aiEndpointUrl: String = GeminiTranslationEngine.DEFAULT_ENDPOINT_URL,
+    val translationStyle: String = "factual",
     val chatLanguageMap: Map<String, String> = emptyMap()
 )
 
@@ -35,6 +36,7 @@ class PreferencesRepository(private val context: Context) {
         val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
         val GEMINI_MODEL = stringPreferencesKey("gemini_model")
         val AI_ENDPOINT_URL = stringPreferencesKey("ai_endpoint_url")
+        val TRANSLATION_STYLE = stringPreferencesKey("translation_style")
         val CHAT_LANG_MAP_JSON = stringPreferencesKey("chat_lang_map_json")
     }
 
@@ -49,6 +51,7 @@ class PreferencesRepository(private val context: Context) {
                 ?: GeminiTranslationEngine.DEFAULT_MODEL,
             aiEndpointUrl = prefs[Keys.AI_ENDPOINT_URL]?.ifBlank { GeminiTranslationEngine.DEFAULT_ENDPOINT_URL }
                 ?: GeminiTranslationEngine.DEFAULT_ENDPOINT_URL,
+            translationStyle = prefs[Keys.TRANSLATION_STYLE]?.ifBlank { "factual" } ?: "factual",
             chatLanguageMap = decodeMap(prefs[Keys.CHAT_LANG_MAP_JSON])
         )
     }
@@ -82,6 +85,12 @@ class PreferencesRepository(private val context: Context) {
     suspend fun setAiEndpointUrl(url: String) {
         context.dataStore.edit {
             it[Keys.AI_ENDPOINT_URL] = url.trim().ifBlank { GeminiTranslationEngine.DEFAULT_ENDPOINT_URL }
+        }
+    }
+
+    suspend fun setTranslationStyle(style: String) {
+        context.dataStore.edit {
+            it[Keys.TRANSLATION_STYLE] = if (style == "polite") "polite" else "factual"
         }
     }
 
