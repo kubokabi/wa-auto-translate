@@ -50,20 +50,45 @@ class GeminiTranslationEngine {
         if (apiKey.isBlank()) {
             return@withContext Result.failure(IllegalStateException("Masukkan API Key di tab Pengaturan"))
         }
+        val targetName = englishLanguageName(targetLang)
         val prompt = """
-            Detect the ISO-639-1 language code of this WhatsApp message and translate it into natural ${SupportedLanguages.label(targetLang)} ($targetLang) chat style.
-            Understand colloquial dialects (such as Gulf/Saudi/Egyptian Arabic Ammiyah) and slang accurately.
+            You are a strict translator.
+            Task:
+            1. Detect the 2-letter ISO-639-1 language code of the input message.
+            2. Translate the input message into natural, accurate $targetName.
+            CRITICAL RULE: The TEXT line MUST be written strictly in $targetName. NEVER paraphrase in the input language or output Arabic script when translating to Indonesian.
             Reply in EXACTLY two lines:
             LANG:<2-letter-code>
-            TEXT:<translated message only, no quotes or notes>
+            TEXT:<translation strictly in $targetName>
 
-            Message:
+            Input message:
             $text
         """.trimIndent()
 
-        callSinglePrompt(prompt, apiKey, model, endpointUrl).map { raw ->
+        val firstAttempt = callSinglePrompt(prompt, apiKey, model, endpointUrl).map { raw ->
             parseAutoDetectResponse(raw, fallbackLang = "ar")
         }
+
+        // Auto-guard: if target is Latin-script (e.g. Indonesian/English) but model accidentally
+        // returned Arabic script, retry once with an ultra-strict translation-only prompt.
+        val res = firstAttempt.getOrNull()
+        if (res != null &&
+            !SupportedLanguages.isRtl(targetLang) &&
+            containsArabicScript(res.translatedText)
+        ) {
+            val strictPrompt = "Translate the following text into $targetName using Latin alphabet ONLY. " +
+                "Do NOT output any Arabic characters. Return ONLY the $targetName translation:\n\n$text"
+            val retry = callSinglePrompt(strictPrompt, apiKey, model, endpointUrl)
+            if (retry.isSuccess) {
+                return@withContext Result.success(
+                    AutoTranslatedResult(
+                        detectedLang = res.detectedLang,
+                        translatedText = retry.getOrThrow().trim()
+                    )
+                )
+            }
+        }
+        firstAttempt
     }
 
     suspend fun translateExplicit(
@@ -77,11 +102,34 @@ class GeminiTranslationEngine {
         if (apiKey.isBlank()) {
             return@withContext Result.failure(IllegalStateException("Masukkan API Key di tab Pengaturan"))
         }
-        val prompt = "Translate this WhatsApp reply from ${SupportedLanguages.label(sourceLang)} ($sourceLang) " +
-            "to natural, polite ${SupportedLanguages.label(targetLang)} ($targetLang) chat style. " +
-            "Return ONLY the translated text without quotes or explanation:\n\n$text"
+        val srcName = englishLanguageName(sourceLang)
+        val tgtName = englishLanguageName(targetLang)
+        val prompt = "Translate this WhatsApp message from $srcName to natural, polite $tgtName. " +
+            "Output ONLY the $tgtName translation with no quotes or extra notes:\n\n$text"
 
         callSinglePrompt(prompt, apiKey, model, endpointUrl)
+    }
+
+    private fun containsArabicScript(text: String): Boolean {
+        return text.any { ch -> ch in '\u0600'..'\u06FF' || ch in '\u0750'..'\u077F' }
+    }
+
+    private fun englishLanguageName(code: String): String = when (code.lowercase()) {
+        "id" -> "Indonesian (Bahasa Indonesia)"
+        "ar" -> "Arabic"
+        "en" -> "English"
+        "zh" -> "Chinese"
+        "ja" -> "Japanese"
+        "ko" -> "Korean"
+        "tr" -> "Turkish"
+        "ms" -> "Malay"
+        "th" -> "Thai"
+        "vi" -> "Vietnamese"
+        "fr" -> "French"
+        "de" -> "German"
+        "es" -> "Spanish"
+        "ru" -> "Russian"
+        else -> SupportedLanguages.label(code)
     }
 
     suspend fun generateSmartReplies(
