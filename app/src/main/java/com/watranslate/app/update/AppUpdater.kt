@@ -9,7 +9,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
@@ -26,7 +25,14 @@ object AppUpdater {
     const val GITHUB_OWNER = "kubokabi"
     const val GITHUB_REPO = "wa-auto-translate"
 
-    private val client = OkHttpClient.Builder()
+    private val noRedirectClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
+
+    private val downloadClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .followRedirects(true)
@@ -56,62 +62,49 @@ object AppUpdater {
             .mapNotNull { it.toIntOrNull() }
     }
 
+    /**
+     * Checks latest GitHub release via web redirect (github.com/.../releases/latest)
+     * to completely avoid api.github.com's 60/hour unauthenticated HTTP 403 rate limit!
+     */
     suspend fun checkForUpdate(
         currentVersion: String,
         owner: String = GITHUB_OWNER,
         repo: String = GITHUB_REPO
     ): Result<ReleaseInfo?> = withContext(Dispatchers.IO) {
         try {
-            val url = "https://api.github.com/repos/$owner/$repo/releases/latest"
+            val latestWebUrl = "https://github.com/$owner/$repo/releases/latest"
             val request = Request.Builder()
-                .url(url)
-                .header("Accept", "application/vnd.github+json")
+                .url(latestWebUrl)
                 .header("Cache-Control", "no-cache")
                 .header("User-Agent", "ATrans-Android")
                 .build()
 
-            client.newCall(request).execute().use { response ->
+            noRedirectClient.newCall(request).execute().use { response ->
                 if (response.code == 404) {
                     return@withContext Result.success(null)
                 }
-                if (!response.isSuccessful) {
-                    return@withContext Result.failure(RuntimeException("Gagal cek update (HTTP ${response.code})"))
+                val location = response.header("Location").orEmpty()
+                if (location.isBlank() || !location.contains("/releases/tag/")) {
+                    if (!response.isSuccessful && response.code !in 300..399) {
+                        return@withContext Result.failure(RuntimeException("HTTP ${response.code}"))
+                    }
+                    return@withContext Result.success(null)
                 }
-                val body = response.body?.string().orEmpty()
-                val json = JSONObject(body)
-                val tagName = json.optString("tag_name").trim()
+
+                val tagName = location.substringAfter("/releases/tag/").substringBefore("?").trim()
                 if (tagName.isBlank() || !isNewerVersion(tagName, currentVersion)) {
                     return@withContext Result.success(null)
                 }
 
-                val assets = json.optJSONArray("assets")
-                var apkUrl = ""
-                var apkSize = 0L
-                if (assets != null) {
-                    for (i in 0 until assets.length()) {
-                        val asset = assets.getJSONObject(i)
-                        val name = asset.optString("name")
-                        if (name.endsWith(".apk", ignoreCase = true)) {
-                            apkUrl = asset.optString("browser_download_url")
-                            apkSize = asset.optLong("size", 0L)
-                            break
-                        }
-                    }
-                }
-
-                if (apkUrl.isBlank()) {
-                    return@withContext Result.success(null)
-                }
-
-                val notes = json.optString("body").trim()
-                    .ifBlank { "Perbaikan bug dan peningkatan performa." }
+                val cleanVersion = tagName.removePrefix("v").removePrefix("V")
+                val apkUrl = "https://github.com/$owner/$repo/releases/download/$tagName/atrans-v$cleanVersion.apk"
 
                 Result.success(
                     ReleaseInfo(
-                        versionName = tagName.removePrefix("v").removePrefix("V"),
-                        changelog = notes,
+                        versionName = cleanVersion,
+                        changelog = "ATrans v$cleanVersion tersedia. Perbaikan dan peningkatan terbaru siap dipasang tanpa uninstall.",
                         downloadUrl = apkUrl,
-                        fileSizeBytes = apkSize
+                        fileSizeBytes = 0L
                     )
                 )
             }
@@ -135,7 +128,7 @@ object AppUpdater {
                 .header("User-Agent", "ATrans-Android")
                 .build()
 
-            client.newCall(request).execute().use { response ->
+            downloadClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     return@withContext Result.failure(RuntimeException("Gagal mengunduh APK (HTTP ${response.code})"))
                 }
