@@ -53,7 +53,7 @@ class GeminiTranslationEngine {
         }
         val targetName = englishLanguageName(targetLang)
         val styleRule = if (style == "polite") {
-            "Use a polite, respectful tone while keeping the exact factual meaning."
+            "Rewrite into a polite, respectful, and courteous tone. Automatically remove or soften any profanity, swear words, or harsh slang into polite expressions while keeping the core intent clear."
         } else {
             "Translate strictly, literally, and faithfully according to the exact meaning and tone of the original text. Do NOT soften, censor, exaggerate, or invent words."
         }
@@ -113,7 +113,7 @@ class GeminiTranslationEngine {
         val srcName = englishLanguageName(sourceLang)
         val tgtName = englishLanguageName(targetLang)
         val styleRule = if (style == "polite") {
-            "Use a polite, natural tone while preserving the exact meaning."
+            "Rewrite into a polite, respectful, and courteous tone. Automatically remove or soften any profanity, swear words, or harsh slang into polite expressions safe to send to anyone, while keeping the core message clear."
         } else {
             "Translate strictly and faithfully based on the exact meaning and tone of the original text. Do NOT invent greetings, do NOT soften casual interjections (e.g. 'woi' means 'hey' / 'يا هي', NEVER 'welcome'), and keep all numbers and facts exact."
         }
