@@ -1,6 +1,5 @@
 package com.watranslate.app.translation
 
-import com.watranslate.app.data.ChatMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -157,20 +156,6 @@ class GeminiTranslationEngine {
         }
     }
 
-    suspend fun sendChat(
-        history: List<ChatMessage>,
-        apiKey: String,
-        model: String = DEFAULT_MODEL,
-        endpointUrl: String = DEFAULT_ENDPOINT_URL
-    ): Result<String> = withContext(Dispatchers.IO) {
-        if (apiKey.isBlank()) {
-            return@withContext Result.failure(IllegalStateException("Masukkan API Key di tab Pengaturan"))
-        }
-        val recent = history.takeLast(12)
-        val systemPrompt = "Kamu adalah asisten AI ATrans yang membantu chat WhatsApp, terjemahan, dan penyusunan balasan sopan. Jawab singkat, jelas, dan langsung pada intinya."
-        callMultiTurn(systemPrompt, recent, apiKey.trim(), model.trim().ifBlank { DEFAULT_MODEL }, endpointUrl.trim().ifBlank { DEFAULT_ENDPOINT_URL })
-    }
-
     suspend fun testConnection(
         apiKey: String,
         model: String,
@@ -192,67 +177,43 @@ class GeminiTranslationEngine {
         model: String,
         endpointUrl: String
     ): Result<String> {
-        val singleMsg = listOf(ChatMessage(isUser = true, text = prompt))
-        return callMultiTurn(
-            systemPrompt = null,
-            messages = singleMsg,
-            apiKey = apiKey.trim(),
-            model = model.trim().ifBlank { DEFAULT_MODEL },
-            endpointUrl = endpointUrl.trim().ifBlank { DEFAULT_ENDPOINT_URL }
-        )
-    }
-
-    private fun callMultiTurn(
-        systemPrompt: String?,
-        messages: List<ChatMessage>,
-        apiKey: String,
-        model: String,
-        endpointUrl: String
-    ): Result<String> {
-        if (!endpointUrl.startsWith("http://", ignoreCase = true) &&
-            !endpointUrl.startsWith("https://", ignoreCase = true)
+        val cleanKey = apiKey.trim()
+        val cleanModel = model.trim().ifBlank { DEFAULT_MODEL }
+        val cleanUrl = endpointUrl.trim().ifBlank { DEFAULT_ENDPOINT_URL }
+        if (!cleanUrl.startsWith("http://", ignoreCase = true) &&
+            !cleanUrl.startsWith("https://", ignoreCase = true)
         ) {
             return Result.failure(IllegalArgumentException("Endpoint URL tidak valid, harus diawali https://"))
         }
         return when {
-            endpointUrl.contains("generativelanguage.googleapis.com", ignoreCase = true) ||
-                endpointUrl.contains(":generateContent", ignoreCase = true) -> {
-                callGeminiEndpoint(systemPrompt, messages, apiKey, model, endpointUrl)
+            cleanUrl.contains("generativelanguage.googleapis.com", ignoreCase = true) ||
+                cleanUrl.contains(":generateContent", ignoreCase = true) -> {
+                callGeminiEndpoint(prompt, cleanKey, cleanModel, cleanUrl)
             }
-            endpointUrl.contains("api.anthropic.com", ignoreCase = true) ||
-                endpointUrl.endsWith("/v1/messages", ignoreCase = true) -> {
-                callAnthropicEndpoint(systemPrompt, messages, apiKey, model, endpointUrl)
+            cleanUrl.contains("api.anthropic.com", ignoreCase = true) ||
+                cleanUrl.endsWith("/v1/messages", ignoreCase = true) -> {
+                callAnthropicEndpoint(prompt, cleanKey, cleanModel, cleanUrl)
             }
             else -> {
-                callOpenAiCompatibleEndpoint(systemPrompt, messages, apiKey, model, endpointUrl)
+                callOpenAiCompatibleEndpoint(prompt, cleanKey, cleanModel, cleanUrl)
             }
         }
     }
 
     private fun callGeminiEndpoint(
-        systemPrompt: String?,
-        messages: List<ChatMessage>,
+        prompt: String,
         apiKey: String,
         model: String,
         endpointTemplate: String
     ): Result<String> {
         return try {
-            val contents = JSONArray()
-            messages.forEach { msg ->
-                contents.put(
-                    JSONObject().apply {
-                        put("role", if (msg.isUser) "user" else "model")
-                        put("parts", JSONArray().put(JSONObject().put("text", msg.text)))
-                    }
-                )
-            }
-            val payload = JSONObject().apply {
-                if (!systemPrompt.isNullOrBlank()) {
-                    put(
-                        "systemInstruction",
-                        JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt)))
-                    )
+            val contents = JSONArray().put(
+                JSONObject().apply {
+                    put("role", "user")
+                    put("parts", JSONArray().put(JSONObject().put("text", prompt)))
                 }
+            )
+            val payload = JSONObject().apply {
                 put("contents", contents)
                 put(
                     "generationConfig",
@@ -296,26 +257,21 @@ class GeminiTranslationEngine {
     }
 
     private fun callAnthropicEndpoint(
-        systemPrompt: String?,
-        messages: List<ChatMessage>,
+        prompt: String,
         apiKey: String,
         model: String,
         endpointUrl: String
     ): Result<String> {
         return try {
-            val arr = JSONArray()
-            messages.forEach { msg ->
-                arr.put(
-                    JSONObject().apply {
-                        put("role", if (msg.isUser) "user" else "assistant")
-                        put("content", msg.text)
-                    }
-                )
-            }
+            val arr = JSONArray().put(
+                JSONObject().apply {
+                    put("role", "user")
+                    put("content", prompt)
+                }
+            )
             val payload = JSONObject().apply {
                 put("model", model)
                 put("max_tokens", 1024)
-                if (!systemPrompt.isNullOrBlank()) put("system", systemPrompt)
                 put("messages", arr)
             }
 
@@ -345,28 +301,18 @@ class GeminiTranslationEngine {
     }
 
     private fun callOpenAiCompatibleEndpoint(
-        systemPrompt: String?,
-        messages: List<ChatMessage>,
+        prompt: String,
         apiKey: String,
         model: String,
         endpointUrl: String
     ): Result<String> {
         return try {
-            val arr = JSONArray()
-            if (!systemPrompt.isNullOrBlank()) {
-                arr.put(JSONObject().apply {
-                    put("role", "system")
-                    put("content", systemPrompt)
-                })
-            }
-            messages.forEach { msg ->
-                arr.put(
-                    JSONObject().apply {
-                        put("role", if (msg.isUser) "user" else "assistant")
-                        put("content", msg.text)
-                    }
-                )
-            }
+            val arr = JSONArray().put(
+                JSONObject().apply {
+                    put("role", "user")
+                    put("content", prompt)
+                }
+            )
             val payload = JSONObject().apply {
                 put("model", model)
                 put("messages", arr)

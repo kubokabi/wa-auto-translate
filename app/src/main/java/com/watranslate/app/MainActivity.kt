@@ -1,8 +1,5 @@
 package com.watranslate.app
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -39,7 +36,6 @@ class MainActivity : ComponentActivity() {
                 val scope = rememberCoroutineScope()
                 val snackbarHostState = remember { SnackbarHostState() }
                 val settings by app.preferencesRepository.settingsFlow.collectAsState(initial = UserSettings())
-                val chatMessages by app.chatHistoryRepository.messagesFlow.collectAsState()
                 var hasOverlay by remember { mutableStateOf(PermissionUtils.hasOverlayPermission(this)) }
                 var hasAccessibility by remember { mutableStateOf(PermissionUtils.isAccessibilityServiceEnabled(this)) }
 
@@ -48,7 +44,6 @@ class MainActivity : ComponentActivity() {
                 var isCheckingUpdate by remember { mutableStateOf(false) }
                 var updateDownloadProgress by remember { mutableStateOf<Int?>(null) }
                 var isTestingAi by remember { mutableStateOf(false) }
-                var isSendingChat by remember { mutableStateOf(false) }
 
                 fun showMessage(msg: String) {
                     scope.launch {
@@ -101,8 +96,6 @@ class MainActivity : ComponentActivity() {
 
                 MainScreen(
                     settings = settings,
-                    chatMessages = chatMessages,
-                    isSendingChat = isSendingChat,
                     hasOverlayPermission = hasOverlay,
                     hasAccessibilityPermission = hasAccessibility,
                     currentVersion = BuildConfig.VERSION_NAME,
@@ -178,7 +171,7 @@ class MainActivity : ComponentActivity() {
                     onSelectTranslationStyle = { style ->
                         scope.launch {
                             app.preferencesRepository.setTranslationStyle(style)
-                            showMessage(if (style == "polite") "Gaya: Sopan" else "Gaya: Faktual (Apa Adanya)")
+                            showMessage(if (style == "polite") "Gaya: Native Sopan" else "Gaya: Native Faktual")
                         }
                     },
                     onSaveAiConfig = { url, model, key ->
@@ -201,39 +194,6 @@ class MainActivity : ComponentActivity() {
                                 )
                             )
                         }
-                    },
-                    onSendChatMessage = { prompt ->
-                        scope.launch {
-                            isSendingChat = true
-                            app.chatHistoryRepository.addMessage(isUser = true, text = prompt)
-                            val history = app.chatHistoryRepository.messagesFlow.value
-                            val res = app.geminiEngine.sendChat(
-                                history = history,
-                                apiKey = settings.geminiApiKey,
-                                model = settings.geminiModel,
-                                endpointUrl = settings.aiEndpointUrl
-                            )
-                            isSendingChat = false
-                            res.fold(
-                                onSuccess = { reply ->
-                                    app.chatHistoryRepository.addMessage(isUser = false, text = reply)
-                                },
-                                onFailure = { err ->
-                                    showMessage("Gagal: ${err.localizedMessage}")
-                                }
-                            )
-                        }
-                    },
-                    onClearChatHistory = {
-                        scope.launch {
-                            app.chatHistoryRepository.clearHistory()
-                            showMessage("Riwayat chat dihapus")
-                        }
-                    },
-                    onCopyText = { text ->
-                        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(ClipData.newPlainText("ATrans", text))
-                        showMessage("Disalin")
                     }
                 )
             }

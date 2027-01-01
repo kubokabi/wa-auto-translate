@@ -7,34 +7,22 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Forum
-import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Key
@@ -56,12 +44,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -81,7 +67,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -97,7 +82,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import com.watranslate.app.data.ChatMessage
 import com.watranslate.app.data.UserSettings
 import com.watranslate.app.translation.GeminiTranslationEngine
 import com.watranslate.app.translation.SupportedLanguages
@@ -107,8 +91,6 @@ import com.watranslate.app.update.ReleaseInfo
 @Composable
 fun MainScreen(
     settings: UserSettings,
-    chatMessages: List<ChatMessage>,
-    isSendingChat: Boolean,
     hasOverlayPermission: Boolean,
     hasAccessibilityPermission: Boolean,
     currentVersion: String,
@@ -130,17 +112,13 @@ fun MainScreen(
     onSelectDefaultTargetLanguage: (String) -> Unit,
     onSelectTranslationStyle: (String) -> Unit,
     onSaveAiConfig: (url: String, model: String, apiKey: String) -> Unit,
-    onTestAiConfig: (url: String, model: String, apiKey: String) -> Unit,
-    onSendChatMessage: (String) -> Unit,
-    onClearChatHistory: () -> Unit,
-    onCopyText: (String) -> Unit
+    onTestAiConfig: (url: String, model: String, apiKey: String) -> Unit
 ) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var endpointDraft by remember(settings.aiEndpointUrl) { mutableStateOf(settings.aiEndpointUrl) }
     var modelDraft by remember(settings.geminiModel) { mutableStateOf(settings.geminiModel) }
     var apiKeyDraft by remember(settings.geminiApiKey) { mutableStateOf(settings.geminiApiKey) }
     var showApiKey by remember { mutableStateOf(false) }
-    var chatDraft by remember { mutableStateOf("") }
     var langPickerMode by remember { mutableStateOf<String?>(null) }
 
     // Big Tech Ergonomic Modal Bottom Sheet for Language Selection (1-hand friendly)
@@ -236,11 +214,7 @@ fun MainScreen(
                             Spacer(Modifier.width(10.dp))
                         }
                         Text(
-                            text = when (selectedTab) {
-                                1 -> "AI Chat"
-                                2 -> "Pengaturan"
-                                else -> "ATrans"
-                            },
+                            text = if (selectedTab == 1) "Pengaturan" else "ATrans",
                             color = MaterialTheme.colorScheme.onBackground,
                             fontWeight = FontWeight.Bold,
                             style = MaterialTheme.typography.titleLarge
@@ -248,15 +222,7 @@ fun MainScreen(
                     }
                 },
                 actions = {
-                    if (selectedTab == 1 && chatMessages.isNotEmpty()) {
-                        IconButton(onClick = onClearChatHistory) {
-                            Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = "Hapus Riwayat",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    } else if (isCheckingUpdate) {
+                    if (isCheckingUpdate) {
                         CircularProgressIndicator(
                             color = MaterialTheme.colorScheme.primary,
                             strokeWidth = 2.dp,
@@ -301,13 +267,6 @@ fun MainScreen(
                 NavigationBarItem(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    icon = { Icon(Icons.Rounded.Forum, contentDescription = "AI Chat") },
-                    label = { Text("AI Chat") },
-                    colors = navColors
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
                     icon = { Icon(Icons.Rounded.Tune, contentDescription = "Pengaturan") },
                     label = { Text("Pengaturan") },
                     colors = navColors
@@ -315,158 +274,7 @@ fun MainScreen(
             }
         }
     ) { innerPadding ->
-        if (selectedTab == 1) {
-            // ================= TAB 2: AI CHAT =================
-            val listState = rememberLazyListState()
-            LaunchedEffect(chatMessages.size) {
-                if (chatMessages.isNotEmpty()) {
-                    listState.animateScrollToItem(chatMessages.lastIndex)
-                }
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background)
-                    .padding(innerPadding)
-            ) {
-                if (chatMessages.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            TonalIconBadge(
-                                icon = Icons.Rounded.AutoAwesome,
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                iconTint = MaterialTheme.colorScheme.primary,
-                                size = 52
-                            )
-                            Spacer(Modifier.height(12.dp))
-                            Text(
-                                text = "Tanya AI apa saja",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onBackground
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = "Riwayat tersimpan lokal di perangkat",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                } else {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        items(chatMessages, key = { it.id }) { msg ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = if (msg.isUser) Arrangement.End else Arrangement.Start
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(
-                                        topStart = 18.dp,
-                                        topEnd = 18.dp,
-                                        bottomStart = if (msg.isUser) 18.dp else 4.dp,
-                                        bottomEnd = if (msg.isUser) 4.dp else 18.dp
-                                    ),
-                                    color = if (msg.isUser) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-                                    modifier = Modifier.fillMaxWidth(0.84f)
-                                ) {
-                                    Column(modifier = Modifier.padding(12.dp)) {
-                                        Text(
-                                            text = msg.text,
-                                            color = if (msg.isUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                                            style = MaterialTheme.typography.bodyMedium
-                                        )
-                                        if (!msg.isUser) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.End
-                                            ) {
-                                                IconButton(
-                                                    onClick = { onCopyText(msg.text) },
-                                                    modifier = Modifier.size(28.dp)
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.ContentCopy,
-                                                        contentDescription = "Salin",
-                                                        tint = MaterialTheme.colorScheme.primary,
-                                                        modifier = Modifier.size(15.dp)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        if (isSendingChat) {
-                            item {
-                                Text(
-                                    text = "Mengetik...",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(start = 6.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Bottom Chat Input
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .imePadding()
-                        .background(MaterialTheme.colorScheme.surface)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = chatDraft,
-                        onValueChange = { chatDraft = it },
-                        placeholder = { Text("Tanya AI...") },
-                        shape = RoundedCornerShape(24.dp),
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    FilledIconButton(
-                        onClick = {
-                            val q = chatDraft.trim()
-                            if (q.isNotEmpty() && !isSendingChat) {
-                                chatDraft = ""
-                                onSendChatMessage(q)
-                            }
-                        },
-                        enabled = chatDraft.isNotBlank() && !isSendingChat,
-                        colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primary
-                        )
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Send,
-                            contentDescription = "Kirim",
-                            tint = MaterialTheme.colorScheme.onPrimary
-                        )
-                    }
-                }
-            }
-            return@Scaffold
-        }
-
-        // ================= TAB 1 (BERANDA) & TAB 3 (PENGATURAN) =================
+        // ================= TAB 1 (BERANDA) & TAB 2 (PENGATURAN) =================
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -528,7 +336,7 @@ fun MainScreen(
                         color = MaterialTheme.colorScheme.tertiaryContainer,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { selectedTab = 2 }
+                            .clickable { selectedTab = 1 }
                     ) {
                         Row(
                             modifier = Modifier.padding(14.dp),

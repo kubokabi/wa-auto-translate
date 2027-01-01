@@ -1,6 +1,5 @@
 package com.watranslate.app.overlay
 
-import com.watranslate.app.data.ChatMessage
 import com.watranslate.app.translation.SmartReplyOption
 
 data class SelectableMessageItem(
@@ -24,8 +23,6 @@ data class OverlayUiState(
     val messages: List<SelectableMessageItem> = emptyList(),
     val smartReplies: List<SmartReplyOption> = emptyList(),
     val isLoadingSmartReplies: Boolean = false,
-    val chatMessages: List<ChatMessage> = emptyList(),
-    val isSendingChat: Boolean = false,
     val statusMessage: String? = null,
     val canUndoOutgoing: Boolean = false,
     val isTranslatingOutgoing: Boolean = false

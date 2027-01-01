@@ -78,8 +78,6 @@ class WhatsAppAccessibilityService : AccessibilityService() {
             onMessageSelected = { item -> translateSelectedMessage(item) },
             onRequestSmartReplies = { item -> handleRequestSmartReplies(item) },
             onInsertTextToWhatsApp = { text -> handleInsertTextToWhatsApp(text) },
-            onCopyText = { text -> copyToClipboard(text) },
-            onSendMiniChat = { prompt -> handleSendMiniChat(prompt) },
             onTranslateOutgoingClick = { handleTranslateOutgoing() },
             onSwapDirectionClick = { handleSwapDirection() },
             onUndoOutgoingClick = { handleUndoOutgoing() },
@@ -116,12 +114,6 @@ class WhatsAppAccessibilityService : AccessibilityService() {
                 }
             }
         }
-
-        serviceScope.launch {
-            app.chatHistoryRepository.messagesFlow.collectLatest { history ->
-                overlayManager.updateState { it.copy(chatMessages = history) }
-            }
-        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -134,7 +126,7 @@ class WhatsAppAccessibilityService : AccessibilityService() {
             // Ignore our own overlay window events! Only hide if user actually opened ATrans MainActivity.
             if (pkg == packageName) {
                 val cls = event.className?.toString().orEmpty()
-                if (cls.contains("MainActivity") && !overlayManager.isChatModeActive()) {
+                if (cls.contains("MainActivity")) {
                     isInWhatsApp = false
                     overlayManager.hide()
                 }
@@ -283,7 +275,6 @@ class WhatsAppAccessibilityService : AccessibilityService() {
             val latestAny = parsed.parsedMessages.lastOrNull()
             val messageKey = if (latestAny != null) "$currentChatTitle|${latestAny.isIncoming}|${latestAny.text}" else ""
             if (overlayManager.isPanelExpanded() &&
-                !overlayManager.isChatModeActive() &&
                 messageKey.isNotEmpty() &&
                 messageKey != lastSeenIncomingKey
             ) {
@@ -432,36 +423,6 @@ class WhatsAppAccessibilityService : AccessibilityService() {
                         it.copy(
                             isLoadingSmartReplies = false,
                             statusMessage = err.localizedMessage ?: "Gagal membuat saran"
-                        )
-                    }
-                }
-            )
-        }
-    }
-
-    private fun handleSendMiniChat(prompt: String) {
-        val clean = prompt.trim()
-        if (clean.isEmpty()) return
-        serviceScope.launch {
-            overlayManager.updateState { it.copy(isSendingChat = true, statusMessage = null) }
-            app.chatHistoryRepository.addMessage(isUser = true, text = clean)
-            val history = app.chatHistoryRepository.messagesFlow.value
-            val result = app.geminiEngine.sendChat(
-                history = history,
-                apiKey = currentSettings.geminiApiKey,
-                model = currentSettings.geminiModel,
-                endpointUrl = currentSettings.aiEndpointUrl
-            )
-            result.fold(
-                onSuccess = { reply ->
-                    app.chatHistoryRepository.addMessage(isUser = false, text = reply)
-                    overlayManager.updateState { it.copy(isSendingChat = false, statusMessage = null) }
-                },
-                onFailure = { err ->
-                    overlayManager.updateState {
-                        it.copy(
-                            isSendingChat = false,
-                            statusMessage = err.localizedMessage ?: "Gagal menghubungi AI"
                         )
                     }
                 }
