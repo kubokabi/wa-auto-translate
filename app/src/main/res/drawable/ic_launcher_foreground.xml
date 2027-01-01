@@ -4,19 +4,15 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Left Origami Wing (Indigo #4F46E5) -->
     <path
         android:fillColor="#4F46E5"
         android:pathData="M29,56 L47,33 L60,57 L41,77 Z" />
-    <!-- Left Origami Fold Highlight (#6366F1) -->
     <path
         android:fillColor="#818CF8"
         android:pathData="M47,33 L66,48 L56,57 L45,49 Z" />
-    <!-- Right Origami Wing (Emerald Mint #10B981) -->
     <path
         android:fillColor="#10B981"
         android:pathData="M48,51 L67,31 L79,52 L61,75 Z" />
-    <!-- Right Origami Fold Depth (#059669) -->
     <path
         android:fillColor="#059669"
         android:pathData="M48,51 L61,75 L64,58 L54,51 Z" />

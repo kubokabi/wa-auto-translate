@@ -1,10 +1,5 @@
 package com.watranslate.app.translation
 
-/**
- * Remembers the detected/selected peer language per WhatsApp chat room
- * (e.g., "Ahmad" -> "ar", "John" -> "en") so switching chats automatically
- * switches the outgoing translation target language.
- */
 class ChatLanguageMemory(initial: Map<String, String> = emptyMap()) {
     private val chatToLang = LinkedHashMap<String, String>(initial)
 

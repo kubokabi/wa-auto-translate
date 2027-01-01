@@ -1,9 +1,5 @@
 package com.watranslate.app.translation
 
-/**
- * Pure Kotlin thread-safe LRU cache for translated snippets so scrolling
- * up and down in WhatsApp never re-translates the same message repeatedly.
- */
 class TranslationCache(private val maxEntries: Int = 500) {
     private val map = object : LinkedHashMap<String, String>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean {

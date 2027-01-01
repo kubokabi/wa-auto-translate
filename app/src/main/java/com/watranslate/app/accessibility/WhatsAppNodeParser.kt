@@ -24,11 +24,6 @@ data class ParsedWhatsAppScreen(
     val inputText: String
 )
 
-/**
- * Safely parses visible WhatsApp / WA Business AccessibilityNodeInfo trees.
- * Uses screen bounds to separate incoming messages (left) from outgoing sent messages (right).
- * Strictly read-only — never searches for or interacts with the Send button.
- */
 object WhatsAppNodeParser {
 
     private val titleIds = listOf(
@@ -77,10 +72,6 @@ object WhatsAppNodeParser {
         )
     }
 
-    /**
-     * Finds the exact WhatsApp message bubble at screen coordinates (rawX, rawY)
-     * when the user drags and drops the floating bullet onto a chat bubble.
-     */
     fun findMessageBubbleAt(
         root: AccessibilityNodeInfo?,
         rawX: Int,
@@ -92,7 +83,7 @@ object WhatsAppNodeParser {
         if (!parsed.isInChatRoom || validMessages.isEmpty()) return null
 
         val pad = 40
-        // 1. Direct hit (with generous touch padding around the text node)
+
         val direct = validMessages.firstOrNull { node ->
             val b = node.bounds
             rawX in (b.left - pad)..(b.right + pad) && rawY in (b.top - pad)..(b.bottom + pad)
@@ -101,8 +92,6 @@ object WhatsAppNodeParser {
             return BubbleHitResult(direct.text, Rect(direct.bounds), direct.isIncoming)
         }
 
-        // 2. Row-band match: in WhatsApp each message occupies its own vertical band,
-        // so dropping anywhere horizontally on that row (including short 1-word bubbles or tall multi-line bubbles) hits reliably.
         fun verticalDist(y: Int, r: Rect): Int = when {
             y in r.top..r.bottom -> 0
             y < r.top -> r.top - y
@@ -138,11 +127,6 @@ object WhatsAppNodeParser {
         "اكتب رسالة"
     )
 
-    /**
-     * Safely extracts ONLY real user-typed text from WhatsApp's input box.
-     * Uses Android API 26+ isShowingHintText + hint comparison + known WA placeholder filter
-     * so empty "Ketik pesan" / "Message" boxes are NEVER treated as user input!
-     */
     fun extractCleanInputText(inputNode: AccessibilityNodeInfo?): String {
         if (inputNode == null) return ""
         if (inputNode.isShowingHintText) return ""
@@ -203,7 +187,7 @@ object WhatsAppNodeParser {
                 val text = node.text?.toString()?.trim() ?: continue
                 if (text != chatTitle && text != currentInput && MessageFilter.isTranslatableMessage(text) && seen.add(text)) {
                     node.getBoundsInScreen(rect)
-                    // Use horizontal bubble center so long outgoing bubbles are not misclassified
+
                     val centerX = (rect.left + rect.right) / 2
                     val isIncoming = centerX <= halfScreen
                     results.add(ParsedMessageNode(text = text, isIncoming = isIncoming, bounds = Rect(rect)))

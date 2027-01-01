@@ -228,7 +228,7 @@ fun MainScreen(
                 }
 
                 if (selectedTab == 0) {
-                    // Clean Indigo ON/OFF toggle right in the header (no subtitle text!)
+
                     val isActive = settings.isEnabled && hasAccessibilityPermission
                     Switch(
                         checked = isActive,
@@ -263,7 +263,7 @@ fun MainScreen(
             }
         },
         bottomBar = {
-            // Floating Rounded Pill Bottom Navigation (Airy Swap UI 3)
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -358,7 +358,7 @@ fun MainScreen(
             }
 
             if (selectedTab == 0) {
-                // ================= TAB 1: BERANDA (AIRY SWAP) =================
+
                 if (settings.geminiApiKey.isBlank()) {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
@@ -396,7 +396,6 @@ fun MainScreen(
                     }
                 }
 
-                // Wise/Revolut-style Side-by-Side Language Swap Card
                 LisanoCard(isDark = isDark) {
                     Row(
                         modifier = Modifier
@@ -435,7 +434,6 @@ fun MainScreen(
                     }
                 }
 
-                // Side-by-side Permission Status Pills
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -493,7 +491,6 @@ fun MainScreen(
                     }
                 }
 
-                // Section: Cara Pakai (2x2 Visual Illustration Cards)
                 Text(
                     text = "Cara Pakai",
                     style = MaterialTheme.typography.titleSmall,
@@ -620,7 +617,7 @@ fun MainScreen(
                     }
                 }
             } else {
-                // ================= TAB 2: PENGATURAN =================
+
                 LisanoCard(isDark = isDark) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(
@@ -770,7 +767,6 @@ fun MainScreen(
                     }
                 }
 
-                // Gaya Terjemahan Segmented Pills
                 LisanoCard(isDark = isDark) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(
@@ -804,7 +800,6 @@ fun MainScreen(
                     }
                 }
 
-                // Cek Update row
                 LisanoCard(isDark = isDark) {
                     Row(
                         modifier = Modifier

@@ -35,7 +35,6 @@ private val LisanoTypography = Typography(
     labelSmall = TextStyle(fontFamily = ManropeFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, lineHeight = 14.sp)
 )
 
-// Lisano Airy Swap Palette — Indigo (#4F46E5) + Emerald Mint (#10B981)
 val LisanoIndigo = Color(0xFF4F46E5)
 val LisanoIndigoLight = Color(0xFF6366F1)
 val LisanoMint = Color(0xFF10B981)

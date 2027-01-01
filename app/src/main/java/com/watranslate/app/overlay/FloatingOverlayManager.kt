@@ -29,14 +29,6 @@ import com.watranslate.app.R
 import com.watranslate.app.translation.SupportedLanguages
 import kotlin.math.abs
 
-/**
- * Sleek, zero-flicker oval floating capsule + inline WhatsApp bubble tooltip:
- * - Idle: clean theme-aware capsule showing [Translate Icon] + detected language (e.g. "AR", "EN", "JW").
- * - Typing: turns bright emerald + subtle pulse showing [Translate Icon] ID -> AR (1 tap translates draft!).
- * - Loading: turns warm amber.
- * - Long-press: Undo last translated outgoing text.
- * - Drag & Drop onto any WhatsApp bubble: shows compact translation tooltip directly above that bubble.
- */
 class FloatingOverlayManager(
     private val context: Context,
     private val onTranslateOutgoingClick: () -> Unit,
@@ -48,7 +40,6 @@ class FloatingOverlayManager(
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    // Window 1: Single Smart Oval Capsule
     private var capsuleView: LinearLayout? = null
     private var capsuleParams: WindowManager.LayoutParams? = null
     private var capsuleIcon: ImageView? = null
@@ -62,7 +53,6 @@ class FloatingOverlayManager(
     private var isPulsing = false
     private var lastRenderKey = ""
 
-    // Window 2: Inline Translation Tooltip anchored directly above the dropped WA bubble
     private var tooltipView: LinearLayout? = null
     private var tooltipParams: WindowManager.LayoutParams? = null
     private var tooltipTextView: TextView? = null
@@ -71,7 +61,6 @@ class FloatingOverlayManager(
     private var currentTooltipTargetLang: String? = null
     private var isTooltipAttached = false
 
-    // Window 3: Compact Quick Language Picker (shared by typing capsule & drag-drop tooltip)
     private var pickerView: LinearLayout? = null
     private var pickerParams: WindowManager.LayoutParams? = null
     private var pickerPickingSource: Boolean = false
@@ -389,7 +378,6 @@ class FloatingOverlayManager(
         header.addView(closeBtn)
         container.addView(header)
 
-        // Build full list from SupportedLanguages.all (37 World + 16 Regional = 53 languages!)
         val items = mutableListOf<Pair<String, String>>()
         if (!pickerForBubble) {
             items.add("auto" to "Auto")
@@ -602,7 +590,6 @@ class FloatingOverlayManager(
         }
         tooltipTextView = textView
 
-        // Ultra-compact [ID v] language switcher badge (takes minimal horizontal space!)
         val langText = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             setTypeface(null, Typeface.BOLD)
@@ -682,7 +669,7 @@ class FloatingOverlayManager(
 
         when (mode) {
             2 -> {
-                // Translating (Amber)
+
                 pill.background = roundedBg(Color.parseColor("#F59E0B"), dp(22).toFloat(), Color.WHITE, dp(2))
                 capsuleIcon?.setColorFilter(Color.WHITE)
                 capsuleFromText?.visibility = View.GONE
@@ -697,7 +684,7 @@ class FloatingOverlayManager(
                 startCapsulePulse()
             }
             1 -> {
-                // Typing active (Lisano Indigo + pulse: ID -> AR | v — stands out clearly against green WhatsApp UI!)
+
                 pill.background = roundedBg(Color.parseColor("#4F46E5"), dp(22).toFloat(), Color.WHITE, dp(2))
                 capsuleIcon?.setColorFilter(Color.WHITE)
                 capsuleFromText?.apply {
@@ -719,7 +706,7 @@ class FloatingOverlayManager(
                 startCapsulePulse()
             }
             else -> {
-                // Idle (Theme-aware clean capsule with thin 1dp Emerald Mint border for Drag & Drop translate)
+
                 val fill = if (dark) Color.parseColor("#1E293B") else Color.WHITE
                 val mintStroke = Color.parseColor("#10B981")
                 val textCol = if (dark) Color.parseColor("#F1F5F9") else Color.parseColor("#0F172A")

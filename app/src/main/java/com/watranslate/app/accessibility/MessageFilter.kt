@@ -1,9 +1,5 @@
 package com.watranslate.app.accessibility
 
-/**
- * Pure Kotlin message filter to remove WhatsApp UI noise (timestamps, date dividers,
- * system notices, pure emojis/numbers, placeholders) before language detection & translation.
- */
 object MessageFilter {
 
     private val timeRegex = Regex("""^\d{1,2}[:.]\d{2}(\s?[APap][Mm])?$""")
@@ -40,7 +36,6 @@ object MessageFilter {
         if (lower in ignoredExact) return false
         if (ignoredSubstrings.any { lower.contains(it) }) return false
 
-        // Must contain at least 2 Unicode letters (works for Latin, Arabic, CJK, Cyrillic, etc.)
         val letterCount = text.count { it.isLetter() }
         return letterCount >= 2
     }

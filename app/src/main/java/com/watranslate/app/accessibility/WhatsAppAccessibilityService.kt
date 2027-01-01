@@ -20,14 +20,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
-/**
- * Ultra-clean, zero-flicker, zero-loop WhatsApp AccessibilityService:
- * - Auto-detects peer language from the last 5-10 messages using a 2-layer engine:
- *   Layer 1 (0 token on-device script check) + Layer 2 (1x tiny batch check per new contact).
- * - Tap 1x Bullet: translates outgoing text in WA input box (Long-press = Undo).
- * - Drag & Drop Bullet onto any WA message bubble: shows compact translation tooltip directly above it.
- * - NEVER clicks WhatsApp's Send button (100% anti-ban).
- */
 class WhatsAppAccessibilityService : AccessibilityService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -84,7 +76,6 @@ class WhatsAppAccessibilityService : AccessibilityService() {
         serviceScope.launch {
             app.preferencesRepository.settingsFlow.collectLatest { settings ->
                 val wasEnabled = currentSettings.isEnabled
-                val wasOnlyTyping = currentSettings.showOnlyWhenTyping
                 currentSettings = settings
                 app.chatLanguageMemory.loadAll(settings.chatLanguageMap)
                 if (currentChatTitle !in manualOverrideChats) {
@@ -103,7 +94,7 @@ class WhatsAppAccessibilityService : AccessibilityService() {
                 if (!settings.isEnabled) {
                     lastOriginalDraft = null
                     overlayManager.hide()
-                } else if (!wasEnabled || wasOnlyTyping != settings.showOnlyWhenTyping) {
+                } else if (!wasEnabled) {
                     if (isInWhatsApp || findWhatsAppRoot() != null) {
                         isInWhatsApp = true
                         scheduleLightweightCheck(delayMs = 50L)
@@ -230,8 +221,6 @@ class WhatsAppAccessibilityService : AccessibilityService() {
                 )
             }
 
-            // Always run Layer 1 (0-token instant script detection over last 10 visible messages)
-            // unless user manually overrode language for this chat. Fixes chats with images + Arabic outgoing!
             if (currentChatTitle.isNotBlank() &&
                 currentChatTitle !in manualOverrideChats &&
                 parsed.visibleMessages.isNotEmpty()
@@ -252,7 +241,6 @@ class WhatsAppAccessibilityService : AccessibilityService() {
                 lastOriginalDraft = null
             }
 
-            // Always show the capsule inside a WhatsApp chat room so Drag & Drop to any bubble works anytime
             overlayManager.show()
 
             overlayManager.updateState {
@@ -268,25 +256,20 @@ class WhatsAppAccessibilityService : AccessibilityService() {
         }
     }
 
-    /**
-     * Layer 1 (0 token script check) -> Layer 2 (1x tiny batch AI check if Latin & not yet memorized).
-     */
     private fun autoDetectChatLanguage(chatTitle: String, lastIncoming: List<String>) {
-        // Layer 1: instant 0-token script detection
+
         val scriptLang = ScriptLanguageDetector.detectFromMessages(lastIncoming)
         if (scriptLang != null && !scriptLang.equals(currentSettings.nativeLanguage, ignoreCase = true)) {
             rememberPeerLang(chatTitle, scriptLang)
             return
         }
 
-        // If already memorized in persistent storage, skip AI call (0 token!)
         val memorized = currentSettings.chatLanguageMap[chatTitle.trim().lowercase()]
         if (!memorized.isNullOrBlank()) {
             activePeerLang = memorized
             return
         }
 
-        // Layer 2: 1x tiny batch call (~80 tokens) over last 5-8 Latin messages
         if (currentSettings.geminiApiKey.isBlank()) return
         serviceScope.launch {
             val res = app.geminiEngine.detectLanguageBatch(
@@ -315,18 +298,12 @@ class WhatsAppAccessibilityService : AccessibilityService() {
         overlayManager.updateState { it.copy(activePeerLang = langCode) }
     }
 
-    /**
-     * Triggered when user drags and drops the floating capsule onto ANY WhatsApp message bubble.
-     * Supports full 2-way & multi-language chats:
-     * - Foreign bubble (AR, EN, JW, etc.) -> translates to native language (ID) & updates capsule badge.
-     * - Native bubble (ID) -> translates to active peer language (e.g. ID -> AR / ID -> EN).
-     */
     private fun handleDropOnBubble(rawX: Int, rawY: Int) {
         val root = findWhatsAppRoot() ?: return
         val screenWidth = resources.displayMetrics.widthPixels
         val hit = WhatsAppNodeParser.findMessageBubbleAt(root, rawX, rawY, screenWidth)
         if (hit == null) {
-            // Only show a subtle hint if dropped near the center chat area (not when parking on screen edge)
+
             if (rawX in (screenWidth / 6)..(screenWidth * 5 / 6)) {
                 overlayManager.showInlineTooltip("Lepas kapsul tepat di atas teks pesan WA", null)
             }
@@ -350,7 +327,7 @@ class WhatsAppAccessibilityService : AccessibilityService() {
             result.fold(
                 onSuccess = { res ->
                     if (res.detectedLang.equals(nativeLang, ignoreCase = true)) {
-                        // Bubble is already in user's native language -> translate 2nd way (native -> peer)
+
                         val peerTarget = activePeerLang.ifBlank { currentSettings.defaultTargetLanguage }
                         val reverse = app.translationCoordinator.translateOutgoing(
                             text = hit.text,
@@ -366,7 +343,7 @@ class WhatsAppAccessibilityService : AccessibilityService() {
                             onFailure = { overlayManager.showInlineTooltip(res.translatedText, hit.bounds, nativeLang) }
                         )
                     } else {
-                        // Foreign bubble -> remember its language so multilingual group chats adapt instantly!
+
                         if (currentChatTitle !in manualOverrideChats) {
                             rememberPeerLang(currentChatTitle, res.detectedLang)
                         }

@@ -16,7 +16,6 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 
 data class UserSettings(
     val isEnabled: Boolean = true,
-    val showOnlyWhenTyping: Boolean = false,
     val nativeLanguage: String = "id",
     val defaultTargetLanguage: String = "ar",
     val geminiApiKey: String = "",
@@ -30,7 +29,6 @@ class PreferencesRepository(private val context: Context) {
 
     private object Keys {
         val IS_ENABLED = booleanPreferencesKey("is_enabled")
-        val SHOW_ONLY_WHEN_TYPING = booleanPreferencesKey("show_only_when_typing")
         val NATIVE_LANG = stringPreferencesKey("native_lang")
         val DEFAULT_TARGET_LANG = stringPreferencesKey("default_target_lang")
         val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
@@ -43,7 +41,6 @@ class PreferencesRepository(private val context: Context) {
     val settingsFlow: Flow<UserSettings> = context.dataStore.data.map { prefs ->
         UserSettings(
             isEnabled = prefs[Keys.IS_ENABLED] ?: true,
-            showOnlyWhenTyping = prefs[Keys.SHOW_ONLY_WHEN_TYPING] ?: false,
             nativeLanguage = prefs[Keys.NATIVE_LANG] ?: "id",
             defaultTargetLanguage = prefs[Keys.DEFAULT_TARGET_LANG] ?: "ar",
             geminiApiKey = prefs[Keys.GEMINI_API_KEY] ?: "",
@@ -58,10 +55,6 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.IS_ENABLED] = enabled }
-    }
-
-    suspend fun setShowOnlyWhenTyping(onlyWhenTyping: Boolean) {
-        context.dataStore.edit { it[Keys.SHOW_ONLY_WHEN_TYPING] = onlyWhenTyping }
     }
 
     suspend fun setNativeLanguage(langCode: String) {

@@ -15,23 +15,12 @@ data class AutoTranslatedResult(
     val translatedText: String
 )
 
-data class SmartReplyOption(
-    val replyText: String,
-    val meaningText: String
-)
-
 data class AiProviderPreset(
     val name: String,
     val endpointUrl: String,
     val defaultModel: String
 )
 
-/**
- * Universal AI engine supporting ALL major API formats automatically:
- * 1) Google Gemini (:generateContent)
- * 2) Anthropic Claude (api.anthropic.com / /v1/messages)
- * 3) OpenAI-Compatible (OpenAI, Groq, OpenRouter, DeepSeek, Mistral, Together, custom proxies)
- */
 class GeminiTranslationEngine {
 
     private val client = OkHttpClient.Builder()
@@ -75,8 +64,6 @@ class GeminiTranslationEngine {
             parseAutoDetectResponse(raw, fallbackLang = "ar")
         }
 
-        // Auto-guard: if target is Latin-script (e.g. Indonesian/English) but model accidentally
-        // returned Arabic script, retry once with an ultra-strict translation-only prompt.
         val res = firstAttempt.getOrNull()
         if (res != null &&
             !SupportedLanguages.isRtl(targetLang) &&
@@ -128,34 +115,6 @@ class GeminiTranslationEngine {
 
     private fun englishLanguageName(code: String): String = SupportedLanguages.promptName(code)
 
-    suspend fun generateSmartReplies(
-        incomingMessage: String,
-        peerLang: String,
-        nativeLang: String,
-        apiKey: String,
-        model: String = DEFAULT_MODEL,
-        endpointUrl: String = DEFAULT_ENDPOINT_URL
-    ): Result<List<SmartReplyOption>> = withContext(Dispatchers.IO) {
-        if (apiKey.isBlank()) {
-            return@withContext Result.failure(IllegalStateException("Masukkan API Key di tab Pengaturan"))
-        }
-        val peerName = SupportedLanguages.promptName(peerLang)
-        val nativeName = SupportedLanguages.promptName(nativeLang)
-        val prompt = """
-            Give 3 short, polite, natural WhatsApp reply suggestions to the message below.
-            Write each reply in $peerName and provide its meaning in $nativeName.
-            Return EXACTLY 3 lines in this format (no numbering, no markdown):
-            <reply in $peerName> || <meaning in $nativeName>
-
-            Incoming message:
-            $incomingMessage
-        """.trimIndent()
-
-        callSinglePrompt(prompt, apiKey, model, endpointUrl).map { raw ->
-            parseSmartReplies(raw)
-        }
-    }
-
     suspend fun testConnection(
         apiKey: String,
         model: String,
@@ -171,11 +130,6 @@ class GeminiTranslationEngine {
         )
     }
 
-    /**
-     * Layer 2: Ultra-cheap single batch language detection over the last 5-8 messages
-     * for Latin-script languages (English, Javanese, Sundanese, Minang, French, Turkish, etc.).
-     * Returns only a 2-10 char language code (~3 output tokens).
-     */
     suspend fun detectLanguageBatch(
         messages: List<String>,
         apiKey: String,
@@ -382,12 +336,6 @@ class GeminiTranslationEngine {
             AiProviderPreset("Claude", "https://api.anthropic.com/v1/messages", "claude-3-5-haiku-latest")
         )
 
-        val PRESET_MODELS = listOf(
-            "gemini-3.1-flash-lite",
-            "gemini-flash-latest",
-            "gemini-3.8-flash"
-        )
-
         fun parseAutoDetectResponse(raw: String, fallbackLang: String): AutoTranslatedResult {
             val lines = raw.trim().lines()
             var detected = fallbackLang
@@ -412,19 +360,6 @@ class GeminiTranslationEngine {
 
             val finalText = textLines.joinToString("\n").trim().ifBlank { raw.trim() }
             return AutoTranslatedResult(detectedLang = detected, translatedText = finalText)
-        }
-
-        fun parseSmartReplies(raw: String): List<SmartReplyOption> {
-            return raw.lines()
-                .map { it.trim().removePrefix("-").removePrefix("*").trim() }
-                .filter { it.contains("||") }
-                .mapNotNull { line ->
-                    val parts = line.split("||", limit = 2)
-                    val reply = parts[0].trim()
-                    val meaning = parts.getOrNull(1)?.trim().orEmpty()
-                    if (reply.isNotBlank()) SmartReplyOption(reply, meaning) else null
-                }
-                .take(3)
         }
     }
 }

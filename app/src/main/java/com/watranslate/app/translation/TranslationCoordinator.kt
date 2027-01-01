@@ -54,10 +54,4 @@ class TranslationCoordinator(
         }
         return result
     }
-
-    fun getCachedIncoming(targetLang: String, text: String, style: String = "factual"): AutoTranslatedResult? {
-        val raw = cache.get("auto:$style", targetLang, text) ?: return null
-        val parts = raw.split("\u001E", limit = 2)
-        return if (parts.size == 2) AutoTranslatedResult(parts[0], parts[1]) else null
-    }
 }

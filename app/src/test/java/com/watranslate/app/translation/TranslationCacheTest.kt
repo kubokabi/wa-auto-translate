@@ -14,7 +14,6 @@ class TranslationCacheTest {
 
         assertEquals("Halo", cache.get("ar", "id", "  مرحبا "))
 
-        // Adding a 3rd entry should evict the least recently used ("en|id|Hello")
         cache.put("id", "ar", "Apa kabar", "كيف حالك")
         assertEquals(2, cache.size())
         assertEquals("Halo", cache.get("ar", "id", "مرحبا"))

@@ -1,10 +1,5 @@
 package com.watranslate.app.translation
 
-/**
- * Layer 1: Zero-token, 0ms on-device script detector scanning the last 5-10 messages.
- * Instantly identifies non-Latin scripts (Arabic, Japanese, Korean, Chinese, Thai, Russian, Hindi)
- * without calling any AI API. Returns null for Latin-script languages so Layer 2 handles them once.
- */
 object ScriptLanguageDetector {
 
     fun detectFromMessages(messages: List<String>): String? {
@@ -40,7 +35,6 @@ object ScriptLanguageDetector {
             "hi" to devanagari
         )
 
-        // Japanese has Hiragana/Katakana + Kanji; prefer "ja" if Kana is present
         if (japaneseKana >= 2) return "ja"
         val best = counts.maxByOrNull { it.second } ?: return null
         return if (best.second >= 3) best.first else null

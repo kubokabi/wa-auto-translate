@@ -38,9 +38,6 @@ object AppUpdater {
         .followRedirects(true)
         .build()
 
-    /**
-     * Pure Kotlin semantic version comparator (e.g. "v1.0.2" > "1.0.1").
-     */
     fun isNewerVersion(remoteTag: String, currentVersion: String): Boolean {
         val remoteParts = parseVersionParts(remoteTag)
         val currentParts = parseVersionParts(currentVersion)
@@ -62,10 +59,6 @@ object AppUpdater {
             .mapNotNull { it.toIntOrNull() }
     }
 
-    /**
-     * Checks latest GitHub release via web redirect (github.com/.../releases/latest)
-     * to completely avoid api.github.com's 60/hour unauthenticated HTTP 403 rate limit!
-     */
     suspend fun checkForUpdate(
         currentVersion: String,
         owner: String = GITHUB_OWNER,
