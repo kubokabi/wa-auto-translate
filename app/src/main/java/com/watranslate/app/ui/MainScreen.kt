@@ -3,9 +3,11 @@ package com.watranslate.app.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,14 +16,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
@@ -46,10 +55,12 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -64,6 +75,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -78,6 +90,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.watranslate.app.data.ChatMessage
 import com.watranslate.app.data.UserSettings
 import com.watranslate.app.translation.GeminiTranslationEngine
 import com.watranslate.app.translation.SupportedLanguages
@@ -87,13 +100,15 @@ import com.watranslate.app.update.ReleaseInfo
 @Composable
 fun MainScreen(
     settings: UserSettings,
+    chatMessages: List<ChatMessage>,
+    isSendingChat: Boolean,
     hasOverlayPermission: Boolean,
     hasAccessibilityPermission: Boolean,
     currentVersion: String,
     availableUpdate: ReleaseInfo?,
     isCheckingUpdate: Boolean,
     updateDownloadProgress: Int?,
-    isTestingGemini: Boolean,
+    isTestingAi: Boolean,
     snackbarHostState: SnackbarHostState,
     onToggleEnabled: (Boolean) -> Unit,
     onToggleOnlyWhenTyping: (Boolean) -> Unit,
@@ -105,13 +120,17 @@ fun MainScreen(
     onSelectNativeLanguage: (String) -> Unit,
     onSelectDefaultTargetLanguage: (String) -> Unit,
     onSaveAiConfig: (url: String, model: String, apiKey: String) -> Unit,
-    onTestAiConfig: (url: String, model: String, apiKey: String) -> Unit
+    onTestAiConfig: (url: String, model: String, apiKey: String) -> Unit,
+    onSendChatMessage: (String) -> Unit,
+    onClearChatHistory: () -> Unit,
+    onCopyText: (String) -> Unit
 ) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var endpointDraft by remember(settings.aiEndpointUrl) { mutableStateOf(settings.aiEndpointUrl) }
     var modelDraft by remember(settings.geminiModel) { mutableStateOf(settings.geminiModel) }
     var apiKeyDraft by remember(settings.geminiApiKey) { mutableStateOf(settings.geminiApiKey) }
     var showApiKey by remember { mutableStateOf(false) }
+    var chatDraft by remember { mutableStateOf("") }
 
     Scaffold(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
@@ -127,7 +146,11 @@ fun MainScreen(
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            text = "ATrans",
+                            text = when (selectedTab) {
+                                1 -> "AI Chat"
+                                2 -> "Pengaturan"
+                                else -> "ATrans"
+                            },
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
                             style = MaterialTheme.typography.titleMedium
@@ -135,7 +158,15 @@ fun MainScreen(
                     }
                 },
                 actions = {
-                    if (isCheckingUpdate) {
+                    if (selectedTab == 1 && chatMessages.isNotEmpty()) {
+                        IconButton(onClick = onClearChatHistory) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Hapus Riwayat",
+                                tint = Color.White
+                            )
+                        }
+                    } else if (isCheckingUpdate) {
                         CircularProgressIndicator(
                             color = Color.White,
                             strokeWidth = 2.dp,
@@ -169,12 +200,159 @@ fun MainScreen(
                 NavigationBarItem(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
+                    icon = { Icon(Icons.Rounded.Forum, contentDescription = "AI Chat") },
+                    label = { Text("AI Chat") }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 2,
+                    onClick = { selectedTab = 2 },
                     icon = { Icon(Icons.Rounded.Tune, contentDescription = "Pengaturan") },
                     label = { Text("Pengaturan") }
                 )
             }
         }
     ) { innerPadding ->
+        if (selectedTab == 1) {
+            // ================= TAB 2: AI CHAT (LOCAL PERSISTENT) =================
+            val listState = rememberLazyListState()
+            LaunchedEffect(chatMessages.size) {
+                if (chatMessages.isNotEmpty()) {
+                    listState.animateScrollToItem(chatMessages.lastIndex)
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
+                    .padding(innerPadding)
+            ) {
+                if (chatMessages.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(36.dp)
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = "Riwayat chat tersimpan lokal di HP",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(chatMessages, key = { it.id }) { msg ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = if (msg.isUser) Arrangement.End else Arrangement.Start
+                            ) {
+                                Card(
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = if (msg.isUser) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
+                                    ),
+                                    border = if (msg.isUser) null else BorderStroke(1.dp, Color(0xFFE5EAE8)),
+                                    modifier = Modifier.fillMaxWidth(0.86f)
+                                ) {
+                                    Column(modifier = Modifier.padding(12.dp)) {
+                                        Text(
+                                            text = msg.text,
+                                            color = if (msg.isUser) Color.White else MaterialTheme.colorScheme.onSurface,
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                        if (!msg.isUser) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.End
+                                            ) {
+                                                IconButton(
+                                                    onClick = { onCopyText(msg.text) },
+                                                    modifier = Modifier.size(28.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.ContentCopy,
+                                                        contentDescription = "Salin",
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (isSendingChat) {
+                            item {
+                                Text(
+                                    text = "Mengetik...",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(start = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Bottom Chat Input
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = chatDraft,
+                        onValueChange = { chatDraft = it },
+                        placeholder = { Text("Tanya AI...") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    FilledIconButton(
+                        onClick = {
+                            val q = chatDraft.trim()
+                            if (q.isNotEmpty() && !isSendingChat) {
+                                chatDraft = ""
+                                onSendChatMessage(q)
+                            }
+                        },
+                        enabled = chatDraft.isNotBlank() && !isSendingChat,
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primary
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Send,
+                            contentDescription = "Kirim",
+                            tint = Color.White
+                        )
+                    }
+                }
+            }
+            return@Scaffold
+        }
+
+        // ================= TAB 1 (BERANDA) & TAB 3 (PENGATURAN) =================
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -184,7 +362,6 @@ fun MainScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Update banner appears on either tab when available
             if (availableUpdate != null) {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = Color(0xFFE0F2FE)),
@@ -229,7 +406,6 @@ fun MainScreen(
             }
 
             if (selectedTab == 0) {
-                // ================= TAB 1: BERANDA =================
                 if (settings.geminiApiKey.isBlank()) {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF8E1)),
@@ -250,13 +426,13 @@ fun MainScreen(
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    text = "Isi Gemini API Key dulu",
+                                    text = "Isi API Key di Pengaturan",
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = Color(0xFF92400E)
                                 )
                             }
-                            OutlinedButton(onClick = { selectedTab = 1 }) {
+                            OutlinedButton(onClick = { selectedTab = 2 }) {
                                 Text("Atur")
                             }
                         }
@@ -340,26 +516,25 @@ fun MainScreen(
                     }
                 }
 
-                // Panduan singkat penggunaan di bagian bawah Beranda
                 CleanCard(icon = Icons.Rounded.HelpOutline, title = "Cara Pakai") {
-                    GuideStepRow(Icons.Rounded.Layers, "1. Aktifkan izin Overlay & Aksesibilitas di atas.")
+                    GuideStepRow(Icons.Rounded.Layers, "1. Aktifkan izin Overlay & Aksesibilitas.")
                     Spacer(Modifier.height(6.dp))
-                    GuideStepRow(Icons.Rounded.Key, "2. Isi API Key di tab Pengaturan lalu klik Simpan.")
+                    GuideStepRow(Icons.Rounded.Key, "2. Pilih provider AI & simpan API Key di Pengaturan.")
                     Spacer(Modifier.height(6.dp))
-                    GuideStepRow(Icons.Rounded.TouchApp, "3. Buka chat WA, tap ikon AT untuk pilih pesan yang diterjemahkan.")
+                    GuideStepRow(Icons.Rounded.TouchApp, "3. Di WA, tap ikon AT untuk pilih pesan & Saran Balas.")
                     Spacer(Modifier.height(6.dp))
-                    GuideStepRow(Icons.Rounded.Keyboard, "4. Ketik balasan, tap tombol translate melayang, lalu kirim manual.")
+                    GuideStepRow(Icons.Rounded.Forum, "4. Tap ikon Chat di overlay untuk tanya AI (tersimpan lokal).")
                 }
             } else {
-                // ================= TAB 2: PENGATURAN =================
-                CleanCard(icon = Icons.Rounded.AutoAwesome, title = "AI Endpoint & Model") {
+                // ================= TAB 3: PENGATURAN (UNIVERSAL ALL-API) =================
+                CleanCard(icon = Icons.Rounded.AutoAwesome, title = "Provider AI (All API)") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "Model Cepat (Tertes)",
+                            text = "Preset Cepat",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -379,14 +554,14 @@ fun MainScreen(
                         }
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        GeminiTranslationEngine.PRESET_MODELS.forEach { preset ->
+                        GeminiTranslationEngine.PROVIDER_PRESETS.forEach { preset ->
                             FilterChip(
-                                selected = modelDraft == preset,
+                                selected = endpointDraft.equals(preset.endpointUrl, ignoreCase = true),
                                 onClick = {
-                                    modelDraft = preset
-                                    endpointDraft = GeminiTranslationEngine.DEFAULT_ENDPOINT_URL
+                                    endpointDraft = preset.endpointUrl
+                                    modelDraft = preset.defaultModel
                                 },
-                                label = { Text(preset.removePrefix("gemini-")) }
+                                label = { Text(preset.name) }
                             )
                         }
                     }
@@ -433,10 +608,10 @@ fun MainScreen(
                     ) {
                         OutlinedButton(
                             onClick = { onTestAiConfig(endpointDraft, modelDraft, apiKeyDraft) },
-                            enabled = !isTestingGemini && apiKeyDraft.isNotBlank(),
+                            enabled = !isTestingAi && apiKeyDraft.isNotBlank(),
                             modifier = Modifier.weight(1f)
                         ) {
-                            if (isTestingGemini) {
+                            if (isTestingAi) {
                                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                             } else {
                                 Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))

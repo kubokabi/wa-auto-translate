@@ -1,5 +1,6 @@
 package com.watranslate.app.translation
 
+import com.watranslate.app.data.ChatMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -15,16 +16,28 @@ data class AutoTranslatedResult(
     val translatedText: String
 )
 
+data class SmartReplyOption(
+    val replyText: String,
+    val meaningText: String
+)
+
+data class AiProviderPreset(
+    val name: String,
+    val endpointUrl: String,
+    val defaultModel: String
+)
+
 /**
- * Flexible AI translation engine supporting both:
- * 1) Google Gemini REST API (default: https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent)
- * 2) OpenAI-compatible APIs (OpenRouter, Groq, DeepSeek, custom proxies ending in /chat/completions)
+ * Universal AI engine supporting ALL major API formats automatically:
+ * 1) Google Gemini (:generateContent)
+ * 2) Anthropic Claude (api.anthropic.com / /v1/messages)
+ * 3) OpenAI-Compatible (OpenAI, Groq, OpenRouter, DeepSeek, Mistral, Together, custom proxies)
  */
 class GeminiTranslationEngine {
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
         .build()
 
     suspend fun translateAutoDetect(
@@ -48,7 +61,7 @@ class GeminiTranslationEngine {
             $text
         """.trimIndent()
 
-        callAi(prompt, apiKey, model, endpointUrl).map { raw ->
+        callSinglePrompt(prompt, apiKey, model, endpointUrl).map { raw ->
             parseAutoDetectResponse(raw, fallbackLang = "ar")
         }
     }
@@ -68,7 +81,47 @@ class GeminiTranslationEngine {
             "to natural, polite ${SupportedLanguages.label(targetLang)} ($targetLang) chat style. " +
             "Return ONLY the translated text without quotes or explanation:\n\n$text"
 
-        callAi(prompt, apiKey, model, endpointUrl)
+        callSinglePrompt(prompt, apiKey, model, endpointUrl)
+    }
+
+    suspend fun generateSmartReplies(
+        incomingMessage: String,
+        peerLang: String,
+        nativeLang: String,
+        apiKey: String,
+        model: String = DEFAULT_MODEL,
+        endpointUrl: String = DEFAULT_ENDPOINT_URL
+    ): Result<List<SmartReplyOption>> = withContext(Dispatchers.IO) {
+        if (apiKey.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("Masukkan API Key di tab Pengaturan"))
+        }
+        val prompt = """
+            Give 3 short, polite, natural WhatsApp reply suggestions to the message below.
+            Write each reply in ${SupportedLanguages.label(peerLang)} ($peerLang) and provide its meaning in ${SupportedLanguages.label(nativeLang)} ($nativeLang).
+            Return EXACTLY 3 lines in this format (no numbering, no markdown):
+            <reply in $peerLang> || <meaning in $nativeLang>
+
+            Incoming message:
+            $incomingMessage
+        """.trimIndent()
+
+        callSinglePrompt(prompt, apiKey, model, endpointUrl).map { raw ->
+            parseSmartReplies(raw)
+        }
+    }
+
+    suspend fun sendChat(
+        history: List<ChatMessage>,
+        apiKey: String,
+        model: String = DEFAULT_MODEL,
+        endpointUrl: String = DEFAULT_ENDPOINT_URL
+    ): Result<String> = withContext(Dispatchers.IO) {
+        if (apiKey.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("Masukkan API Key di tab Pengaturan"))
+        }
+        val recent = history.takeLast(12)
+        val systemPrompt = "Kamu adalah asisten AI ATrans yang membantu chat WhatsApp, terjemahan, dan penyusunan balasan sopan. Jawab singkat, jelas, dan langsung pada intinya."
+        callMultiTurn(systemPrompt, recent, apiKey.trim(), model.trim().ifBlank { DEFAULT_MODEL }, endpointUrl.trim().ifBlank { DEFAULT_ENDPOINT_URL })
     }
 
     suspend fun testConnection(
@@ -86,47 +139,72 @@ class GeminiTranslationEngine {
         )
     }
 
-    private fun callAi(
+    private fun callSinglePrompt(
         prompt: String,
         apiKey: String,
         model: String,
         endpointUrl: String
     ): Result<String> {
-        val cleanModel = model.trim().ifBlank { DEFAULT_MODEL }
-        val cleanUrl = endpointUrl.trim().ifBlank { DEFAULT_ENDPOINT_URL }
-        val isGemini = cleanUrl.contains("generativelanguage.googleapis.com", ignoreCase = true) ||
-            cleanUrl.contains(":generateContent", ignoreCase = true)
+        val singleMsg = listOf(ChatMessage(isUser = true, text = prompt))
+        return callMultiTurn(
+            systemPrompt = null,
+            messages = singleMsg,
+            apiKey = apiKey.trim(),
+            model = model.trim().ifBlank { DEFAULT_MODEL },
+            endpointUrl = endpointUrl.trim().ifBlank { DEFAULT_ENDPOINT_URL }
+        )
+    }
 
-        return if (isGemini) {
-            callGeminiEndpoint(prompt, apiKey.trim(), cleanModel, cleanUrl)
-        } else {
-            callOpenAiCompatibleEndpoint(prompt, apiKey.trim(), cleanModel, cleanUrl)
+    private fun callMultiTurn(
+        systemPrompt: String?,
+        messages: List<ChatMessage>,
+        apiKey: String,
+        model: String,
+        endpointUrl: String
+    ): Result<String> {
+        return when {
+            endpointUrl.contains("generativelanguage.googleapis.com", ignoreCase = true) ||
+                endpointUrl.contains(":generateContent", ignoreCase = true) -> {
+                callGeminiEndpoint(systemPrompt, messages, apiKey, model, endpointUrl)
+            }
+            endpointUrl.contains("api.anthropic.com", ignoreCase = true) ||
+                endpointUrl.endsWith("/v1/messages", ignoreCase = true) -> {
+                callAnthropicEndpoint(systemPrompt, messages, apiKey, model, endpointUrl)
+            }
+            else -> {
+                callOpenAiCompatibleEndpoint(systemPrompt, messages, apiKey, model, endpointUrl)
+            }
         }
     }
 
     private fun callGeminiEndpoint(
-        prompt: String,
+        systemPrompt: String?,
+        messages: List<ChatMessage>,
         apiKey: String,
         model: String,
         endpointTemplate: String
     ): Result<String> {
         return try {
-            val payload = JSONObject().apply {
-                put(
-                    "contents",
-                    JSONArray().put(
-                        JSONObject().put(
-                            "parts",
-                            JSONArray().put(JSONObject().put("text", prompt))
-                        )
-                    )
+            val contents = JSONArray()
+            messages.forEach { msg ->
+                contents.put(
+                    JSONObject().apply {
+                        put("role", if (msg.isUser) "user" else "model")
+                        put("parts", JSONArray().put(JSONObject().put("text", msg.text)))
+                    }
                 )
+            }
+            val payload = JSONObject().apply {
+                if (!systemPrompt.isNullOrBlank()) {
+                    put(
+                        "systemInstruction",
+                        JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt)))
+                    )
+                }
+                put("contents", contents)
                 put(
                     "generationConfig",
-                    JSONObject().put(
-                        "thinkingConfig",
-                        JSONObject().put("thinkingBudget", 0)
-                    )
+                    JSONObject().put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
                 )
             }
 
@@ -162,25 +240,82 @@ class GeminiTranslationEngine {
         }
     }
 
-    private fun callOpenAiCompatibleEndpoint(
-        prompt: String,
+    private fun callAnthropicEndpoint(
+        systemPrompt: String?,
+        messages: List<ChatMessage>,
         apiKey: String,
         model: String,
         endpointUrl: String
     ): Result<String> {
         return try {
+            val arr = JSONArray()
+            messages.forEach { msg ->
+                arr.put(
+                    JSONObject().apply {
+                        put("role", if (msg.isUser) "user" else "assistant")
+                        put("content", msg.text)
+                    }
+                )
+            }
             val payload = JSONObject().apply {
                 put("model", model)
-                put(
-                    "messages",
-                    JSONArray().put(
-                        JSONObject().apply {
-                            put("role", "user")
-                            put("content", prompt)
-                        }
-                    )
+                put("max_tokens", 1024)
+                if (!systemPrompt.isNullOrBlank()) put("system", systemPrompt)
+                put("messages", arr)
+            }
+
+            val request = Request.Builder()
+                .url(endpointUrl)
+                .header("x-api-key", apiKey)
+                .header("anthropic-version", "2023-06-01")
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    return Result.failure(RuntimeException("HTTP ${response.code}"))
+                }
+                val json = JSONObject(body)
+                val text = json
+                    .getJSONArray("content")
+                    .getJSONObject(0)
+                    .getString("text")
+                    .trim()
+                Result.success(text)
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private fun callOpenAiCompatibleEndpoint(
+        systemPrompt: String?,
+        messages: List<ChatMessage>,
+        apiKey: String,
+        model: String,
+        endpointUrl: String
+    ): Result<String> {
+        return try {
+            val arr = JSONArray()
+            if (!systemPrompt.isNullOrBlank()) {
+                arr.put(JSONObject().apply {
+                    put("role", "system")
+                    put("content", systemPrompt)
+                })
+            }
+            messages.forEach { msg ->
+                arr.put(
+                    JSONObject().apply {
+                        put("role", if (msg.isUser) "user" else "assistant")
+                        put("content", msg.text)
+                    }
                 )
-                put("temperature", 0.2)
+            }
+            val payload = JSONObject().apply {
+                put("model", model)
+                put("messages", arr)
+                put("temperature", 0.3)
             }
 
             val request = Request.Builder()
@@ -213,6 +348,15 @@ class GeminiTranslationEngine {
         const val DEFAULT_ENDPOINT_URL =
             "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
+        val PROVIDER_PRESETS = listOf(
+            AiProviderPreset("Gemini", DEFAULT_ENDPOINT_URL, "gemini-flash-latest"),
+            AiProviderPreset("OpenAI", "https://api.openai.com/v1/chat/completions", "gpt-4o-mini"),
+            AiProviderPreset("Groq", "https://api.groq.com/openai/v1/chat/completions", "llama-3.3-70b-versatile"),
+            AiProviderPreset("OpenRouter", "https://openrouter.ai/api/v1/chat/completions", "google/gemini-2.0-flash-001"),
+            AiProviderPreset("DeepSeek", "https://api.deepseek.com/chat/completions", "deepseek-chat"),
+            AiProviderPreset("Claude", "https://api.anthropic.com/v1/messages", "claude-3-5-haiku-latest")
+        )
+
         val PRESET_MODELS = listOf(
             "gemini-flash-latest",
             "gemini-3.8-flash",
@@ -243,6 +387,19 @@ class GeminiTranslationEngine {
 
             val finalText = textLines.joinToString("\n").trim().ifBlank { raw.trim() }
             return AutoTranslatedResult(detectedLang = detected, translatedText = finalText)
+        }
+
+        fun parseSmartReplies(raw: String): List<SmartReplyOption> {
+            return raw.lines()
+                .map { it.trim().removePrefix("-").removePrefix("*").trim() }
+                .filter { it.contains("||") }
+                .mapNotNull { line ->
+                    val parts = line.split("||", limit = 2)
+                    val reply = parts[0].trim()
+                    val meaning = parts.getOrNull(1)?.trim().orEmpty()
+                    if (reply.isNotBlank()) SmartReplyOption(reply, meaning) else null
+                }
+                .take(3)
         }
     }
 }
