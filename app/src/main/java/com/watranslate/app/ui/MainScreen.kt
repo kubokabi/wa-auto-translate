@@ -31,7 +31,6 @@ import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Link
@@ -108,7 +107,6 @@ fun MainScreen(
     saveSuccess: Boolean,
     snackbarHostState: SnackbarHostState,
     onToggleEnabled: (Boolean) -> Unit,
-    onToggleOnlyWhenTyping: (Boolean) -> Unit,
     onCheckUpdate: () -> Unit,
     onDismissUpdateDialog: () -> Unit,
     onInstallUpdate: (ReleaseInfo) -> Unit,
@@ -564,6 +562,7 @@ fun MainScreen(
                                 onClick = {
                                     endpointDraft = GeminiTranslationEngine.DEFAULT_ENDPOINT_URL
                                     modelDraft = GeminiTranslationEngine.DEFAULT_MODEL
+                                    onAiDraftChanged()
                                 },
                                 modifier = Modifier.size(28.dp)
                             ) {
@@ -582,6 +581,7 @@ fun MainScreen(
                                     onClick = {
                                         endpointDraft = preset.endpointUrl
                                         modelDraft = preset.defaultModel
+                                        onAiDraftChanged()
                                     },
                                     label = { Text(preset.name) }
                                 )

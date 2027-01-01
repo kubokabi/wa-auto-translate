@@ -39,6 +39,8 @@ class WhatsAppAccessibilityService : AccessibilityService() {
     private var detectedChatsThisSession = HashSet<String>()
     private var isInWhatsApp = false
     private var uiCheckJob: Job? = null
+    private var dropTranslateJob: Job? = null
+    private var isTranslatingOutgoingNow = false
 
     private val app: WaTranslateApp
         get() = application as WaTranslateApp
@@ -147,12 +149,14 @@ class WhatsAppAccessibilityService : AccessibilityService() {
 
     override fun onInterrupt() {
         uiCheckJob?.cancel()
+        dropTranslateJob?.cancel()
     }
 
     override fun onDestroy() {
         super.onDestroy()
         if (activeInstance === this) activeInstance = null
         uiCheckJob?.cancel()
+        dropTranslateJob?.cancel()
         if (::overlayManager.isInitialized) {
             overlayManager.destroy()
         }
@@ -207,6 +211,7 @@ class WhatsAppAccessibilityService : AccessibilityService() {
             if (chatChanged) {
                 currentChatTitle = parsed.chatTitle
                 lastOriginalDraft = null
+                dropTranslateJob?.cancel()
                 overlayManager.dismissTooltip()
                 activePeerLang = app.chatLanguageMemory.getLanguage(
                     currentChatTitle,
@@ -309,8 +314,9 @@ class WhatsAppAccessibilityService : AccessibilityService() {
             return
         }
 
+        dropTranslateJob?.cancel()
         overlayManager.showInlineTooltip("Menerjemahkan...", hit.bounds)
-        serviceScope.launch {
+        dropTranslateJob = serviceScope.launch {
             val nativeLang = currentSettings.nativeLanguage
             val result = app.translationCoordinator.translateIncomingAuto(
                 text = hit.text,
@@ -352,6 +358,7 @@ class WhatsAppAccessibilityService : AccessibilityService() {
     }
 
     private fun handleTranslateOutgoing() {
+        if (isTranslatingOutgoingNow) return
         val root = findWhatsAppRoot() ?: return
         val inputNode = WhatsAppNodeParser.findInputNode(root)
         val draft = WhatsAppNodeParser.extractCleanInputText(inputNode)
@@ -364,6 +371,7 @@ class WhatsAppAccessibilityService : AccessibilityService() {
         val targetLang = activePeerLang.ifBlank { currentSettings.defaultTargetLanguage }
         val sourceLang = currentSettings.nativeLanguage
 
+        isTranslatingOutgoingNow = true
         serviceScope.launch {
             overlayManager.updateState { it.copy(isTranslatingOutgoing = true) }
 
@@ -377,6 +385,7 @@ class WhatsAppAccessibilityService : AccessibilityService() {
                 style = currentSettings.translationStyle
             )
 
+            isTranslatingOutgoingNow = false
             result.onSuccess { translated ->
                 val freshInput = WhatsAppNodeParser.findInputNode(findWhatsAppRoot())
                 if (freshInput != null && setNodeText(freshInput, translated)) {

@@ -14,6 +14,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -112,7 +113,13 @@ class FloatingOverlayManager(
             tooltipTextView?.text = text
             val screenWidth = context.resources.displayMetrics.widthPixels
             val screenHeight = context.resources.displayMetrics.heightPixels
-            val tooltipWidth = dp(280).coerceAtMost(screenWidth - dp(24))
+            val tooltipWidth = dp(284).coerceAtMost(screenWidth - dp(24))
+
+            tooltipView?.measure(
+                View.MeasureSpec.makeMeasureSpec(tooltipWidth, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            )
+            val measuredHeight = (tooltipView?.measuredHeight ?: dp(64)).coerceAtLeast(dp(48))
 
             val targetX = if (anchorBounds != null) {
                 anchorBounds.left.coerceIn(dp(12), (screenWidth - tooltipWidth - dp(12)).coerceAtLeast(dp(12)))
@@ -120,7 +127,10 @@ class FloatingOverlayManager(
                 (screenWidth - tooltipWidth) / 2
             }
             val targetY = if (anchorBounds != null) {
-                (anchorBounds.top - dp(72)).coerceIn(dp(64), (screenHeight - dp(160)).coerceAtLeast(dp(64)))
+                val aboveY = anchorBounds.top - measuredHeight - dp(8)
+                val belowY = anchorBounds.bottom + dp(8)
+                val preferred = if (aboveY >= dp(72)) aboveY else belowY
+                preferred.coerceIn(dp(72), (screenHeight - measuredHeight - dp(64)).coerceAtLeast(dp(72)))
             } else {
                 dp(110)
             }
@@ -271,6 +281,8 @@ class FloatingOverlayManager(
         val textView = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setTypeface(null, Typeface.BOLD)
+            maxLines = 8
+            ellipsize = TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         tooltipTextView = textView
@@ -436,13 +448,17 @@ class FloatingOverlayManager(
                         if (!moved) {
                             moved = true
                             mainHandler.removeCallbacks(longPressRunnable)
+                            stopCapsulePulse()
                             view.alpha = 0.85f
                             view.scaleX = 1.06f
                             view.scaleY = 1.06f
                         }
                     }
-                    params.x = initialX + dx
-                    params.y = initialY + dy
+                    val screenWidth = context.resources.displayMetrics.widthPixels
+                    val screenHeight = context.resources.displayMetrics.heightPixels
+                    val w = view.width.coerceAtLeast(dp(72))
+                    params.x = (initialX + dx).coerceIn(0, (screenWidth - w).coerceAtLeast(0))
+                    params.y = (initialY + dy).coerceIn(dp(48), (screenHeight - dp(84)).coerceAtLeast(dp(48)))
                     if (isCapsuleAttached && capsuleView != null) {
                         try {
                             windowManager.updateViewLayout(capsuleView, params)
@@ -456,6 +472,9 @@ class FloatingOverlayManager(
                     view.alpha = 1f
                     view.scaleX = 1f
                     view.scaleY = 1f
+                    if (currentState.isTyping || currentState.isTranslatingOutgoing) {
+                        startCapsulePulse()
+                    }
                     if (event.actionMasked == MotionEvent.ACTION_UP) {
                         if (!moved && !longPressed) {
                             onTranslateOutgoingClick()

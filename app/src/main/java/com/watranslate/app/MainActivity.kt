@@ -136,9 +136,6 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     },
-                    onToggleOnlyWhenTyping = { onlyTyping ->
-                        scope.launch { app.preferencesRepository.setShowOnlyWhenTyping(onlyTyping) }
-                    },
                     onCheckUpdate = { runUpdateCheck(silent = false) },
                     onDismissUpdateDialog = { showUpdateDialog = false },
                     onInstallUpdate = { release ->
