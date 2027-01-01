@@ -102,7 +102,7 @@ object AppUpdater {
                 Result.success(
                     ReleaseInfo(
                         versionName = cleanVersion,
-                        changelog = "ATrans v$cleanVersion tersedia. Perbaikan dan peningkatan terbaru siap dipasang tanpa uninstall.",
+                        changelog = "Lisano v$cleanVersion tersedia. Perbaikan dan peningkatan terbaru siap dipasang tanpa uninstall.",
                         downloadUrl = apkUrl,
                         fileSizeBytes = 0L
                     )

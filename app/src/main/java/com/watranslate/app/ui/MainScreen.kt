@@ -1,7 +1,10 @@
 package com.watranslate.app.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,8 +15,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -21,25 +26,22 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.TouchApp
-import androidx.compose.material.icons.rounded.Translate
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -48,15 +50,13 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -64,10 +64,9 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -81,13 +80,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.watranslate.app.R
 import com.watranslate.app.data.UserSettings
 import com.watranslate.app.translation.GeminiTranslationEngine
 import com.watranslate.app.translation.SupportedLanguages
+import com.watranslate.app.ui.theme.LisanoIndigo
+import com.watranslate.app.ui.theme.LisanoMint
 import com.watranslate.app.update.ReleaseInfo
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -107,6 +111,7 @@ fun MainScreen(
     saveSuccess: Boolean,
     snackbarHostState: SnackbarHostState,
     onToggleEnabled: (Boolean) -> Unit,
+    onSwapLanguages: () -> Unit,
     onCheckUpdate: () -> Unit,
     onDismissUpdateDialog: () -> Unit,
     onInstallUpdate: (ReleaseInfo) -> Unit,
@@ -126,8 +131,8 @@ fun MainScreen(
     var apiKeyDraft by remember(settings.geminiApiKey) { mutableStateOf(settings.geminiApiKey) }
     var showApiKey by remember { mutableStateOf(false) }
     var langPickerMode by remember { mutableStateOf<String?>(null) }
+    val isDark = isSystemInDarkTheme()
 
-    // Big Tech Ergonomic Modal Bottom Sheet for Language Selection (1-hand friendly)
     if (langPickerMode != null) {
         val isNative = langPickerMode == "native"
         LanguagePickerBottomSheet(
@@ -146,18 +151,26 @@ fun MainScreen(
             onDismissRequest = { if (updateDownloadProgress == null) onDismissUpdateDialog() },
             shape = RoundedCornerShape(24.dp),
             icon = {
-                TonalIconBadge(
-                    icon = Icons.Rounded.SystemUpdate,
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    iconTint = MaterialTheme.colorScheme.primary
-                )
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SystemUpdate,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
             },
             title = { Text("Update v${availableUpdate.versionName}", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = availableUpdate.changelog,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     if (updateDownloadProgress != null) {
@@ -166,11 +179,6 @@ fun MainScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(4.dp))
-                        )
-                        Text(
-                            text = "Mengunduh $updateDownloadProgress%",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
@@ -181,14 +189,12 @@ fun MainScreen(
                     enabled = updateDownloadProgress == null,
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text("Update")
+                    Text(if (updateDownloadProgress == null) "Install" else "$updateDownloadProgress%")
                 }
             },
             dismissButton = {
                 if (updateDownloadProgress == null) {
-                    TextButton(onClick = onDismissUpdateDialog) {
-                        Text("Nanti")
-                    }
+                    TextButton(onClick = onDismissUpdateDialog) { Text("Nanti") }
                 }
             }
         )
@@ -196,99 +202,115 @@ fun MainScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            // Seamless Big Tech TopAppBar blending cleanly with canvas
-            TopAppBar(
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (selectedTab == 0) {
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Translate,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(17.dp)
-                                )
-                            }
-                            Spacer(Modifier.width(10.dp))
-                        }
-                        Text(
-                            text = if (selectedTab == 1) "Pengaturan" else "ATrans",
-                            color = MaterialTheme.colorScheme.onBackground,
-                            fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.titleLarge
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_lisano_logo),
+                        contentDescription = "Lisano",
+                        modifier = Modifier.size(30.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = "Lisano",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                }
+
+                if (selectedTab == 0) {
+                    // Clean Indigo ON/OFF toggle right in the header (no subtitle text!)
+                    val isActive = settings.isEnabled && hasAccessibilityPermission
+                    Switch(
+                        checked = isActive,
+                        onCheckedChange = onToggleEnabled,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = MaterialTheme.colorScheme.primary,
+                            uncheckedThumbColor = Color.White,
+                            uncheckedTrackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
+                            uncheckedBorderColor = Color.Transparent
                         )
-                    }
-                },
-                actions = {
-                    if (isCheckingUpdate) {
-                        CircularProgressIndicator(
-                            color = MaterialTheme.colorScheme.primary,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier
-                                .padding(end = 14.dp)
-                                .size(18.dp)
-                        )
-                    } else {
-                        IconButton(onClick = onCheckUpdate) {
+                    )
+                } else {
+                    IconButton(
+                        onClick = onCheckUpdate,
+                        enabled = !isCheckingUpdate
+                    ) {
+                        if (isCheckingUpdate) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
                             Icon(
-                                imageVector = Icons.Rounded.SystemUpdate,
+                                imageVector = Icons.Rounded.Refresh,
                                 contentDescription = "Cek Update",
-                                tint = MaterialTheme.colorScheme.primary
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
-            )
+                }
+            }
         },
         bottomBar = {
-            NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surface,
-                tonalElevation = 0.dp
+            // Floating Rounded Pill Bottom Navigation (Airy Swap UI 3)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                contentAlignment = Alignment.Center
             ) {
-                val navColors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    icon = { Icon(Icons.Rounded.Home, contentDescription = "Beranda") },
-                    label = { Text("Beranda") },
-                    colors = navColors
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    icon = { Icon(Icons.Rounded.Tune, contentDescription = "Pengaturan") },
-                    label = { Text("Pengaturan") },
-                    colors = navColors
-                )
+                Surface(
+                    shape = RoundedCornerShape(30.dp),
+                    color = if (isDark) MaterialTheme.colorScheme.surface else Color.White,
+                    shadowElevation = if (isDark) 2.dp else 8.dp,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FloatingNavTab(
+                            icon = Icons.Rounded.Home,
+                            label = "Beranda",
+                            selected = selectedTab == 0,
+                            onClick = { selectedTab = 0 },
+                            modifier = Modifier.weight(1f)
+                        )
+                        FloatingNavTab(
+                            icon = Icons.Rounded.Settings,
+                            label = "Pengaturan",
+                            selected = selectedTab == 1,
+                            onClick = { selectedTab = 1 },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
             }
         }
     ) { innerPadding ->
-        // ================= TAB 1 (BERANDA) & TAB 2 (PENGATURAN) =================
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = 20.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             if (availableUpdate != null) {
                 Surface(
@@ -336,16 +358,17 @@ fun MainScreen(
             }
 
             if (selectedTab == 0) {
+                // ================= TAB 1: BERANDA (AIRY SWAP) =================
                 if (settings.geminiApiKey.isBlank()) {
                     Surface(
-                        shape = RoundedCornerShape(20.dp),
+                        shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.tertiaryContainer,
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { selectedTab = 1 }
                     ) {
                         Row(
-                            modifier = Modifier.padding(14.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -354,7 +377,7 @@ fun MainScreen(
                                     imageVector = Icons.Rounded.Key,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(Modifier.width(10.dp))
                                 Text(
@@ -373,111 +396,136 @@ fun MainScreen(
                     }
                 }
 
-                // Group 1: Kontrol Utama (Borderless Big Tech Surface)
-                SectionLabel("KONTROL")
-                TonalGroupCard {
-                    BigTechSwitchRow(
-                        icon = Icons.Rounded.Translate,
-                        title = "Layanan ATrans",
-                        subtitle = if (settings.isEnabled && hasAccessibilityPermission) "Aktif di WhatsApp" else "Mati (aman untuk m-banking)",
-                        checked = settings.isEnabled && hasAccessibilityPermission,
-                        onCheckedChange = onToggleEnabled
+                // Wise/Revolut-style Side-by-Side Language Swap Card
+                LisanoCard(isDark = isDark) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        LanguageSwapTile(
+                            code = settings.nativeLanguage,
+                            badgeColor = LisanoIndigo,
+                            onClick = { langPickerMode = "native" },
+                            modifier = Modifier.weight(1f)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary)
+                                .clickable { onSwapLanguages() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SwapHoriz,
+                                contentDescription = "Tukar Bahasa",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        LanguageSwapTile(
+                            code = settings.defaultTargetLanguage,
+                            badgeColor = LisanoMint,
+                            onClick = { langPickerMode = "target" },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                // Side-by-side Permission Status Pills
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    PermissionPill(
+                        label = "Overlay",
+                        granted = hasOverlayPermission,
+                        onClick = onOpenOverlaySettings,
+                        modifier = Modifier.weight(1f)
+                    )
+                    PermissionPill(
+                        label = "Aksesibilitas",
+                        granted = hasAccessibilityPermission,
+                        onClick = onOpenAccessibilitySettings,
+                        modifier = Modifier.weight(1f)
                     )
                 }
 
-                // Group 2: Izin
-                SectionLabel("IZIN SISTEM")
-                TonalGroupCard {
-                    BigTechPermissionRow(
-                        icon = Icons.Rounded.Layers,
-                        title = "Overlay",
-                        granted = hasOverlayPermission,
-                        onClick = onOpenOverlaySettings
-                    )
-                    SubtleDivider()
-                    BigTechPermissionRow(
-                        icon = Icons.Rounded.AccessibilityNew,
-                        title = "Aksesibilitas",
-                        granted = hasAccessibilityPermission,
-                        onClick = onOpenAccessibilitySettings
-                    )
-                    if (!hasAccessibilityPermission) {
-                        SubtleDivider()
+                if (!hasAccessibilityPermission) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenAppInfoSettings() }
+                    ) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onOpenAppInfoSettings() }
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                TonalIconBadge(
-                                    icon = Icons.Rounded.Info,
-                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                    iconTint = MaterialTheme.colorScheme.onSurfaceVariant
+                                Icon(
+                                    imageVector = Icons.Rounded.Info,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
                                 )
-                                Spacer(Modifier.width(12.dp))
+                                Spacer(Modifier.width(10.dp))
                                 Text(
-                                    text = "Info Aplikasi",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium
+                                    text = "Buka Info Aplikasi (Izin Terbatas)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
                             Icon(
                                 imageVector = Icons.Rounded.ChevronRight,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
                 }
 
-                // Group 3: Bahasa (Dunia & Daerah)
-                SectionLabel("BAHASA")
-                TonalGroupCard {
-                    BigTechNavRow(
-                        icon = Icons.Rounded.Language,
-                        title = "Bahasa Saya",
-                        value = SupportedLanguages.label(settings.nativeLanguage),
-                        onClick = { langPickerMode = "native" }
-                    )
-                    SubtleDivider()
-                    BigTechNavRow(
-                        icon = Icons.Rounded.Translate,
-                        title = "Target Default",
-                        value = SupportedLanguages.label(settings.defaultTargetLanguage),
-                        onClick = { langPickerMode = "target" }
-                    )
-                }
-
-                // Group 4: Cara Pakai (Full Ilustrasi Visual 2x2)
-                SectionLabel("CARA PAKAI")
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Section: Cara Pakai (2x2 Visual Illustration Cards)
+                Text(
+                    text = "Cara Pakai",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        IllustrationGuideCard(
-                            title = "Seret ke Bubble WA",
+                        GuideVisualCard(
+                            title = "Seret ke Bubble",
+                            isDark = isDark,
                             modifier = Modifier.weight(1f)
                         ) {
-                            // Mini WA bubble + tooltip illustration
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(MaterialTheme.colorScheme.primary)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(LisanoMint)
                                         .padding(horizontal = 8.dp, vertical = 3.dp)
                                 ) {
-                                    Text("Apa kabar?", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelSmall)
+                                    Text("Apa kabar?", color = Color.White, style = MaterialTheme.typography.labelSmall)
                                 }
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
+                                        .clip(RoundedCornerShape(10.dp))
                                         .background(MaterialTheme.colorScheme.surfaceVariant)
                                         .padding(horizontal = 10.dp, vertical = 4.dp)
                                 ) {
@@ -486,11 +534,11 @@ fun MainScreen(
                             }
                         }
 
-                        IllustrationGuideCard(
-                            title = "Tap Saat Mengetik",
+                        GuideVisualCard(
+                            title = "Tap Mengetik",
+                            isDark = isDark,
                             modifier = Modifier.weight(1f)
                         ) {
-                            // Mini active green capsule illustration
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(5.dp)
@@ -498,65 +546,93 @@ fun MainScreen(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(16.dp))
-                                        .background(Color(0xFF2563EB))
+                                        .background(LisanoIndigo)
                                         .padding(horizontal = 10.dp, vertical = 4.dp)
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Rounded.Translate, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
-                                        Spacer(Modifier.width(4.dp))
                                         Text("ID", color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = Color.White, modifier = Modifier.padding(horizontal = 3.dp).size(11.dp))
+                                        Icon(
+                                            Icons.AutoMirrored.Rounded.ArrowForward,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier
+                                                .padding(horizontal = 3.dp)
+                                                .size(11.dp)
+                                        )
                                         Text("AR", color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                     }
                                 }
-                                Icon(Icons.Rounded.TouchApp, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                Icon(
+                                    Icons.Rounded.TouchApp,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
                     }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        IllustrationGuideCard(
-                            title = "Tahan untuk Undo",
+                        GuideVisualCard(
+                            title = "Tahan Undo",
+                            isDark = isDark,
                             modifier = Modifier.weight(1f)
                         ) {
-                            TonalIconBadge(
-                                icon = Icons.Rounded.Undo,
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                iconTint = MaterialTheme.colorScheme.primary,
-                                size = 42
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Undo,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
                         }
 
-                        IllustrationGuideCard(
-                            title = "OFF untuk m-Bank",
+                        GuideVisualCard(
+                            title = "OFF m-Bank",
+                            isDark = isDark,
                             modifier = Modifier.weight(1f)
                         ) {
-                            TonalIconBadge(
-                                icon = Icons.Rounded.AccountBalance,
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                iconTint = MaterialTheme.colorScheme.primary,
-                                size = 42
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.secondaryContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AccountBalance,
+                                    contentDescription = null,
+                                    tint = LisanoMint,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
                         }
                     }
                 }
             } else {
-                // ================= TAB 3: PENGATURAN =================
-                SectionLabel("PROVIDER AI (ALL API)")
-                TonalGroupCard {
+                // ================= TAB 2: PENGATURAN =================
+                LisanoCard(isDark = isDark) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Preset Cepat",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = "Provider AI",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             IconButton(
                                 onClick = {
@@ -574,16 +650,22 @@ fun MainScreen(
                                 )
                             }
                         }
+                        Spacer(Modifier.height(6.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             GeminiTranslationEngine.PROVIDER_PRESETS.forEach { preset ->
+                                val selected = endpointDraft.equals(preset.endpointUrl, ignoreCase = true)
                                 FilterChip(
-                                    selected = endpointDraft.equals(preset.endpointUrl, ignoreCase = true),
+                                    selected = selected,
                                     onClick = {
                                         endpointDraft = preset.endpointUrl
                                         modelDraft = preset.defaultModel
                                         onAiDraftChanged()
                                     },
-                                    label = { Text(preset.name) }
+                                    label = { Text(preset.name, style = MaterialTheme.typography.labelMedium) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                        selectedLabelColor = Color.White
+                                    )
                                 )
                             }
                         }
@@ -635,7 +717,7 @@ fun MainScreen(
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(14.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -643,7 +725,7 @@ fun MainScreen(
                             OutlinedButton(
                                 onClick = { onTestAiConfig(endpointDraft, modelDraft, apiKeyDraft) },
                                 enabled = !isTestingAi && !isSavingAi && apiKeyDraft.isNotBlank(),
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(44.dp)
@@ -656,7 +738,7 @@ fun MainScreen(
                                     testSuccess -> Icon(
                                         imageVector = Icons.Rounded.Check,
                                         contentDescription = "Berhasil",
-                                        tint = MaterialTheme.colorScheme.primary,
+                                        tint = LisanoMint,
                                         modifier = Modifier.size(20.dp)
                                     )
                                     else -> Text("Tes", fontWeight = FontWeight.SemiBold)
@@ -665,14 +747,14 @@ fun MainScreen(
                             Button(
                                 onClick = { onSaveAiConfig(endpointDraft, modelDraft, apiKeyDraft) },
                                 enabled = !isSavingAi && !isTestingAi && apiKeyDraft.isNotBlank(),
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(44.dp)
                             ) {
                                 when {
                                     isSavingAi -> CircularProgressIndicator(
-                                        color = MaterialTheme.colorScheme.onPrimary,
+                                        color = Color.White,
                                         modifier = Modifier.size(18.dp),
                                         strokeWidth = 2.dp
                                     )
@@ -688,31 +770,42 @@ fun MainScreen(
                     }
                 }
 
-                SectionLabel("GAYA TERJEMAHAN NATIVE")
-                TonalGroupCard {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FilterChip(
-                            selected = settings.translationStyle != "polite",
-                            onClick = { onSelectTranslationStyle("factual") },
-                            label = { Text("Native Faktual") },
-                            modifier = Modifier.weight(1f)
+                // Gaya Terjemahan Segmented Pills
+                LisanoCard(isDark = isDark) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = "Gaya Terjemahan",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
-                        FilterChip(
-                            selected = settings.translationStyle == "polite",
-                            onClick = { onSelectTranslationStyle("polite") },
-                            label = { Text("Native Sopan") },
-                            modifier = Modifier.weight(1f)
-                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            StyleSegmentPill(
+                                label = "Native Faktual",
+                                selected = settings.translationStyle != "polite",
+                                onClick = { onSelectTranslationStyle("factual") },
+                                modifier = Modifier.weight(1f)
+                            )
+                            StyleSegmentPill(
+                                label = "Native Sopan",
+                                selected = settings.translationStyle == "polite",
+                                onClick = { onSelectTranslationStyle("polite") },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
 
-                SectionLabel("APLIKASI")
-                TonalGroupCard {
+                // Cek Update row
+                LisanoCard(isDark = isDark) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -722,24 +815,17 @@ fun MainScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            TonalIconBadge(
-                                icon = Icons.Rounded.SystemUpdate,
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                iconTint = MaterialTheme.colorScheme.primary
+                            Text(
+                                text = "Cek Update",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
-                            Spacer(Modifier.width(12.dp))
-                            Column {
-                                Text(
-                                    text = "Cek Update",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = "ATrans v$currentVersion",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            Text(
+                                text = "  •  Lisano v$currentVersion",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                         Icon(
                             imageVector = Icons.Rounded.ChevronRight,
@@ -749,242 +835,215 @@ fun MainScreen(
                     }
                 }
             }
+
             Spacer(Modifier.height(12.dp))
         }
     }
 }
 
 @Composable
-private fun SectionLabel(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelSmall,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 6.dp, top = 2.dp)
-    )
-}
-
-@Composable
-private fun TonalGroupCard(content: @Composable () -> Unit) {
+private fun LisanoCard(
+    isDark: Boolean,
+    content: @Composable () -> Unit
+) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 0.dp
+        border = if (isDark) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null
     ) {
-        Column { content() }
+        content()
     }
 }
 
 @Composable
-private fun SubtleDivider() {
-    HorizontalDivider(
-        modifier = Modifier.padding(start = 64.dp, end = 16.dp),
-        color = MaterialTheme.colorScheme.outlineVariant
-    )
-}
-
-@Composable
-private fun TonalIconBadge(
-    icon: ImageVector,
-    containerColor: Color,
-    iconTint: Color,
-    size: Int = 36
+private fun LanguageSwapTile(
+    code: String,
+    badgeColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    Box(
-        modifier = Modifier
-            .size(size.dp)
-            .clip(CircleShape)
-            .background(containerColor),
-        contentAlignment = Alignment.Center
+    Surface(
+        modifier = modifier.clickable { onClick() },
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.background,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = iconTint,
-            modifier = Modifier.size((size * 0.54f).dp)
-        )
-    }
-}
-
-@Composable
-private fun BigTechSwitchRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-            TonalIconBadge(
-                icon = icon,
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                iconTint = MaterialTheme.colorScheme.primary
-            )
-            Spacer(Modifier.width(12.dp))
-            Column {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 14.dp, horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(badgeColor),
+                contentAlignment = Alignment.Center
+            ) {
                 Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = SupportedLanguages.badge(code),
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
                 )
             }
+            Text(
+                text = SupportedLanguages.label(code).substringBefore(" ("),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
-        Spacer(Modifier.width(8.dp))
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
 @Composable
-private fun BigTechPermissionRow(
-    icon: ImageVector,
-    title: String,
+private fun PermissionPill(
+    label: String,
     granted: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(enabled = !granted) { onClick() }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+    val bgColor = if (granted) {
+        MaterialTheme.colorScheme.secondaryContainer
+    } else {
+        MaterialTheme.colorScheme.tertiaryContainer
+    }
+    val contentColor = if (granted) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onTertiaryContainer
+    }
+    Surface(
+        modifier = modifier.clickable { onClick() },
+        shape = RoundedCornerShape(14.dp),
+        color = bgColor
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TonalIconBadge(
-                icon = icon,
-                containerColor = if (granted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.tertiaryContainer,
-                iconTint = if (granted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onTertiaryContainer
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = contentColor
             )
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = if (granted) "Aktif" else "Ketuk untuk aktifkan",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (granted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        if (granted) {
+            Spacer(Modifier.width(6.dp))
             Icon(
-                imageVector = Icons.Rounded.CheckCircle,
-                contentDescription = "Aktif",
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp)
-            )
-        } else {
-            Icon(
-                imageVector = Icons.Rounded.ChevronRight,
+                imageVector = if (granted) Icons.Rounded.Check else Icons.Rounded.ChevronRight,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                tint = if (granted) LisanoMint else contentColor,
+                modifier = Modifier.size(16.dp)
             )
         }
     }
 }
 
 @Composable
-private fun BigTechNavRow(
-    icon: ImageVector,
+private fun GuideVisualCard(
     title: String,
-    value: String,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-            TonalIconBadge(
-                icon = icon,
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                iconTint = MaterialTheme.colorScheme.primary
-            )
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = value,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-        }
-        Icon(
-            imageVector = Icons.Rounded.ChevronRight,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-}
-
-@Composable
-private fun IllustrationGuideCard(
-    title: String,
+    isDark: Boolean,
     modifier: Modifier = Modifier,
-    visual: @Composable () -> Unit
+    illustration: @Composable () -> Unit
 ) {
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 0.dp
+        border = if (isDark) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(horizontal = 10.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(64.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.background),
+                modifier = Modifier.height(50.dp),
                 contentAlignment = Alignment.Center
             ) {
-                visual()
+                illustration()
             }
             Text(
                 text = title,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun StyleSegmentPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(11.dp))
+            .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
+            .clickable { onClick() }
+            .padding(vertical = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun FloatingNavTab(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val activeColor = MaterialTheme.colorScheme.primary
+    val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(22.dp))
+            .clickable { onClick() }
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (selected) activeColor else inactiveColor,
+            modifier = Modifier.size(21.dp)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) activeColor else inactiveColor
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LanguagePickerBottomSheet(
     title: String,
@@ -994,91 +1053,178 @@ private fun LanguagePickerBottomSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var query by remember { mutableStateOf("") }
+    var customInput by remember { mutableStateOf("") }
+
     val q = query.trim().lowercase()
     val filteredWorld = SupportedLanguages.world.filter {
-        q.isEmpty() || it.nameId.lowercase().contains(q) || it.code.lowercase().contains(q) || it.promptName.lowercase().contains(q)
+        q.isEmpty() || it.nameId.lowercase().contains(q) || it.code.lowercase().contains(q) || it.badge.lowercase().contains(q)
     }
     val filteredRegional = SupportedLanguages.regional.filter {
-        q.isEmpty() || it.nameId.lowercase().contains(q) || it.code.lowercase().contains(q) || it.promptName.lowercase().contains(q)
+        q.isEmpty() || it.nameId.lowercase().contains(q) || it.code.lowercase().contains(q) || it.badge.lowercase().contains(q)
     }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = MaterialTheme.colorScheme.background,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
+
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Cari atau ketik bahasa apa saja...") },
+                placeholder = { Text("Cari bahasa dunia atau daerah...") },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                shape = RoundedCornerShape(14.dp),
                 singleLine = true,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             )
-            if (q.length >= 2) {
-                Button(
-                    onClick = { onSelect(query.trim()) },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Pakai: \"${query.trim()}\"")
-                }
-            }
+
             Column(
                 modifier = Modifier
+                    .fillMaxWidth()
                     .height(340.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 if (filteredWorld.isNotEmpty()) {
                     Text(
                         text = "BAHASA DUNIA",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
                     )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        filteredWorld.forEach { lang ->
-                            FilterChip(
-                                selected = currentCode.equals(lang.code, ignoreCase = true),
-                                onClick = { onSelect(lang.code) },
-                                label = { Text(lang.nameId) }
-                            )
-                        }
+                    filteredWorld.forEach { lang ->
+                        LanguageSheetRow(
+                            badge = lang.badge,
+                            name = lang.nameId,
+                            selected = currentCode.equals(lang.code, ignoreCase = true),
+                            onClick = { onSelect(lang.code) }
+                        )
                     }
                 }
+
                 if (filteredRegional.isNotEmpty()) {
                     Text(
                         text = "BAHASA DAERAH INDONESIA",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)
                     )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        filteredRegional.forEach { lang ->
-                            FilterChip(
-                                selected = currentCode.equals(lang.code, ignoreCase = true),
-                                onClick = { onSelect(lang.code) },
-                                label = { Text(lang.nameId) }
-                            )
-                        }
+                    filteredRegional.forEach { lang ->
+                        LanguageSheetRow(
+                            badge = lang.badge,
+                            name = lang.nameId,
+                            selected = currentCode.equals(lang.code, ignoreCase = true),
+                            onClick = { onSelect(lang.code) }
+                        )
+                    }
+                }
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 10.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant
+                )
+
+                Text(
+                    text = "BAHASA CUSTOM",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = customInput,
+                        onValueChange = { customInput = it },
+                        placeholder = { Text("Misal: Dayak, Osing, Melayu Riau") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = {
+                            val clean = customInput.trim()
+                            if (clean.isNotEmpty()) onSelect(clean)
+                        },
+                        enabled = customInput.isNotBlank(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Pakai")
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LanguageSheetRow(
+    badge: String,
+    name: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .width(42.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
+                    .padding(vertical = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = badge,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = name,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+        }
+        if (selected) {
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
 }

@@ -123,20 +123,28 @@ class MainActivity : ComponentActivity() {
                                 hasAccessibility = PermissionUtils.isAccessibilityServiceEnabled(this@MainActivity)
                                 showMessage(
                                     if (disabled || !hasAccessibility) {
-                                        "ATrans & Aksesibilitas mati (aman untuk m-banking)"
+                                        "Lisano & Aksesibilitas mati (aman untuk m-banking)"
                                     } else {
-                                        "Layanan ATrans dimatikan"
+                                        "Layanan Lisano dimatikan"
                                     }
                                 )
                             } else {
                                 hasAccessibility = PermissionUtils.isAccessibilityServiceEnabled(this@MainActivity)
                                 if (!hasAccessibility) {
-                                    showMessage("Geser ON Aksesibilitas ATrans")
+                                    showMessage("Geser ON Aksesibilitas Lisano")
                                     PermissionUtils.openAccessibilitySettings(this@MainActivity)
                                 } else {
-                                    showMessage("Layanan ATrans aktif")
+                                    showMessage("Layanan Lisano aktif")
                                 }
                             }
+                        }
+                    },
+                    onSwapLanguages = {
+                        scope.launch {
+                            val oldNative = settings.nativeLanguage
+                            val oldTarget = settings.defaultTargetLanguage
+                            app.preferencesRepository.setNativeLanguage(oldTarget)
+                            app.preferencesRepository.setDefaultTargetLanguage(oldNative)
                         }
                     },
                     onCheckUpdate = { runUpdateCheck(silent = false) },

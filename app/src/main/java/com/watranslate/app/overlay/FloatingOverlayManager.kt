@@ -290,11 +290,11 @@ class FloatingOverlayManager(
         val container = pickerView ?: return
         container.removeAllViews()
         val dark = isSystemDark()
-        val bgCol = Color.parseColor(if (dark) "#1F2C34" else "#FFFFFF")
-        val textCol = Color.parseColor(if (dark) "#E9EDEF" else "#0F172A")
+        val bgCol = Color.parseColor(if (dark) "#1E293B" else "#FFFFFF")
+        val textCol = Color.parseColor(if (dark) "#F1F5F9" else "#0F172A")
         val subCol = Color.parseColor(if (dark) "#94A3B8" else "#64748B")
-        val chipBg = Color.parseColor(if (dark) "#2A3942" else "#F1F5F9")
-        val accentColor = Color.parseColor(if (pickerForBubble) "#00A884" else "#2563EB")
+        val chipBg = Color.parseColor(if (dark) "#273449" else "#F1F5F9")
+        val accentColor = Color.parseColor(if (pickerForBubble) "#10B981" else "#4F46E5")
 
         container.background = roundedBg(bgCol, dp(16).toFloat(), accentColor, dp(1))
 
@@ -506,7 +506,7 @@ class FloatingOverlayManager(
         }
 
         val icon = ImageView(context).apply {
-            setImageResource(R.drawable.ic_translate)
+            setImageResource(R.drawable.ic_lisano_mark)
             layoutParams = LinearLayout.LayoutParams(dp(18), dp(18))
         }
         val fromText = TextView(context).apply {
@@ -588,8 +588,8 @@ class FloatingOverlayManager(
         }
 
         val icon = ImageView(context).apply {
-            setImageResource(R.drawable.ic_translate)
-            setColorFilter(Color.parseColor("#00A884"))
+            setImageResource(R.drawable.ic_lisano_mark)
+            setColorFilter(Color.parseColor("#10B981"))
             layoutParams = LinearLayout.LayoutParams(dp(16), dp(16)).apply { marginEnd = dp(7) }
         }
 
@@ -650,16 +650,16 @@ class FloatingOverlayManager(
     private fun applyTooltipTheme() {
         val dark = isSystemDark()
         tooltipView?.background = roundedBg(
-            fillColor = Color.parseColor(if (dark) "#1F2C34" else "#FFFFFF"),
+            fillColor = Color.parseColor(if (dark) "#1E293B" else "#FFFFFF"),
             radiusPx = dp(14).toFloat(),
-            strokeColor = Color.parseColor("#00A884"),
+            strokeColor = Color.parseColor("#10B981"),
             strokeWidthPx = dp(1)
         )
-        tooltipTextView?.setTextColor(Color.parseColor(if (dark) "#E9EDEF" else "#111827"))
+        tooltipTextView?.setTextColor(Color.parseColor(if (dark) "#F1F5F9" else "#0F172A"))
         tooltipLangBadge?.background = roundedBg(
-            fillColor = Color.parseColor(if (dark) "#113B32" else "#ECFDF5"),
+            fillColor = Color.parseColor(if (dark) "#0F2E27" else "#ECFDF5"),
             radiusPx = dp(8).toFloat(),
-            strokeColor = Color.parseColor("#00A884"),
+            strokeColor = Color.parseColor("#10B981"),
             strokeWidthPx = dp(1)
         )
     }
@@ -697,8 +697,8 @@ class FloatingOverlayManager(
                 startCapsulePulse()
             }
             1 -> {
-                // Typing active (Vibrant Blue + pulse: ID -> AR | v — stands out clearly against green WhatsApp UI!)
-                pill.background = roundedBg(Color.parseColor("#2563EB"), dp(22).toFloat(), Color.WHITE, dp(2))
+                // Typing active (Lisano Indigo + pulse: ID -> AR | v — stands out clearly against green WhatsApp UI!)
+                pill.background = roundedBg(Color.parseColor("#4F46E5"), dp(22).toFloat(), Color.WHITE, dp(2))
                 capsuleIcon?.setColorFilter(Color.WHITE)
                 capsuleFromText?.apply {
                     text = nativeBadge
@@ -719,12 +719,12 @@ class FloatingOverlayManager(
                 startCapsulePulse()
             }
             else -> {
-                // Idle (Theme-aware clean capsule with thin 1dp green border for Drag & Drop translate)
-                val fill = if (dark) Color.parseColor("#1F2C34") else Color.WHITE
-                val greenStroke = Color.parseColor("#00A884")
-                val textCol = if (dark) Color.parseColor("#E9EDEF") else Color.parseColor("#0F172A")
-                pill.background = roundedBg(fill, dp(22).toFloat(), greenStroke, dp(1))
-                capsuleIcon?.setColorFilter(greenStroke)
+                // Idle (Theme-aware clean capsule with thin 1dp Emerald Mint border for Drag & Drop translate)
+                val fill = if (dark) Color.parseColor("#1E293B") else Color.WHITE
+                val mintStroke = Color.parseColor("#10B981")
+                val textCol = if (dark) Color.parseColor("#F1F5F9") else Color.parseColor("#0F172A")
+                pill.background = roundedBg(fill, dp(22).toFloat(), mintStroke, dp(1))
+                capsuleIcon?.setColorFilter(mintStroke)
                 capsuleFromText?.visibility = View.GONE
                 capsuleArrowIcon?.visibility = View.GONE
                 capsuleLangDivider?.visibility = View.GONE
