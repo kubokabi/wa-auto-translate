@@ -17,6 +17,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
@@ -46,6 +48,9 @@ class WhatsAppAccessibilityService : AccessibilityService() {
         @Volatile
         private var activeInstance: WhatsAppAccessibilityService? = null
 
+        private val _serviceAliveFlow = MutableStateFlow(false)
+        val serviceAliveFlow: StateFlow<Boolean> = _serviceAliveFlow
+
         fun isServiceAlive(): Boolean = activeInstance != null
 
         fun disableServiceNow(): Boolean {
@@ -56,6 +61,7 @@ class WhatsAppAccessibilityService : AccessibilityService() {
                 }
                 svc.disableSelf()
                 activeInstance = null
+                _serviceAliveFlow.value = false
                 true
             } catch (_: Exception) {
                 false
@@ -66,6 +72,7 @@ class WhatsAppAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         activeInstance = this
+        _serviceAliveFlow.value = true
         overlayManager = FloatingOverlayManager(
             context = this,
             onTranslateOutgoingClick = { handleTranslateOutgoing() },
@@ -154,7 +161,10 @@ class WhatsAppAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         super.onDestroy()
-        if (activeInstance === this) activeInstance = null
+        if (activeInstance === this) {
+            activeInstance = null
+            _serviceAliveFlow.value = false
+        }
         uiCheckJob?.cancel()
         dropTranslateJob?.cancel()
         if (::overlayManager.isInitialized) {

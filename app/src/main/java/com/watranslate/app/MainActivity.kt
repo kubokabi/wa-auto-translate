@@ -39,13 +39,12 @@ class MainActivity : ComponentActivity() {
                 val scope = rememberCoroutineScope()
                 val snackbarHostState = remember { SnackbarHostState() }
                 val settings by app.preferencesRepository.settingsFlow.collectAsState(initial = UserSettings())
+                val serviceAlive by WhatsAppAccessibilityService.serviceAliveFlow.collectAsState()
                 var hasOverlay by remember { mutableStateOf(PermissionUtils.hasOverlayPermission(this)) }
-                var hasAccessibility by remember {
-                    mutableStateOf(
-                        PermissionUtils.isAccessibilityServiceEnabled(this) &&
-                            WhatsAppAccessibilityService.isServiceAlive()
-                    )
+                var hasAccessibilitySetting by remember {
+                    mutableStateOf(PermissionUtils.isAccessibilityServiceEnabled(this))
                 }
+                val hasAccessibility = hasAccessibilitySetting && serviceAlive
 
                 var availableUpdate by remember { mutableStateOf<ReleaseInfo?>(null) }
                 var showUpdateDialog by remember { mutableStateOf(false) }
@@ -72,8 +71,7 @@ class MainActivity : ComponentActivity() {
                     val observer = LifecycleEventObserver { _, event ->
                         if (event == Lifecycle.Event.ON_RESUME) {
                             hasOverlay = PermissionUtils.hasOverlayPermission(this@MainActivity)
-                            hasAccessibility = PermissionUtils.isAccessibilityServiceEnabled(this@MainActivity) &&
-                                WhatsAppAccessibilityService.isServiceAlive()
+                            hasAccessibilitySetting = PermissionUtils.isAccessibilityServiceEnabled(this@MainActivity)
                         }
                     }
                     lifecycleOwner.lifecycle.addObserver(observer)
@@ -152,18 +150,16 @@ class MainActivity : ComponentActivity() {
                             if (!enabled) {
                                 WhatsAppAccessibilityService.disableServiceNow()
                                 delay(350L)
-                                hasAccessibility = PermissionUtils.isAccessibilityServiceEnabled(this@MainActivity) &&
-                                    WhatsAppAccessibilityService.isServiceAlive()
+                                hasAccessibilitySetting = PermissionUtils.isAccessibilityServiceEnabled(this@MainActivity)
                                 showMessage("Lisano & Aksesibilitas mati (aman untuk m-banking)")
                             } else {
-                                val alive = PermissionUtils.isAccessibilityServiceEnabled(this@MainActivity) &&
-                                    WhatsAppAccessibilityService.isServiceAlive()
-                                hasAccessibility = alive
+                                hasAccessibilitySetting = PermissionUtils.isAccessibilityServiceEnabled(this@MainActivity)
+                                val alive = hasAccessibilitySetting && WhatsAppAccessibilityService.isServiceAlive()
                                 if (!alive) {
                                     showMessage("Aktifkan Aksesibilitas Lisano")
                                     PermissionUtils.openAccessibilitySettings(this@MainActivity)
                                 } else {
-                                    showMessage("Layanan Lisano aktif di semua aplikasi")
+                                    showMessage("Layanan Lisano aktif")
                                 }
                             }
                         }
