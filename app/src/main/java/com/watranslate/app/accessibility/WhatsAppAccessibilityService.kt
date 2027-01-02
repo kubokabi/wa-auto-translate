@@ -96,8 +96,7 @@ class WhatsAppAccessibilityService : AccessibilityService() {
                     lastOriginalDraft = null
                     overlayManager.hide()
                 } else if (!isInOwnApp) {
-                    overlayManager.show()
-                    scheduleLightweightCheck(delayMs = 120L)
+                    scheduleLightweightCheck(delayMs = 50L)
                 }
             }
         }
@@ -117,8 +116,15 @@ class WhatsAppAccessibilityService : AccessibilityService() {
         }
 
         isInOwnApp = false
-        if (!currentSettings.isEnabled || !Settings.canDrawOverlays(this) || !isPackageAllowed(pkg)) {
+        if (!currentSettings.isEnabled || !Settings.canDrawOverlays(this)) {
             overlayManager.hide()
+            return
+        }
+
+        if (!isPackageAllowed(pkg)) {
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && findActiveAppRoot() == null) {
+                overlayManager.hide()
+            }
             return
         }
 
