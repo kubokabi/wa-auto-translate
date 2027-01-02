@@ -424,6 +424,7 @@ fun MainScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         LanguageSwapTile(
+                            caption = "Bahasa Saya",
                             code = settings.nativeLanguage,
                             badgeColor = LisanoIndigo,
                             onClick = { langPickerMode = "native" },
@@ -445,6 +446,7 @@ fun MainScreen(
                             )
                         }
                         LanguageSwapTile(
+                            caption = "Target Default",
                             code = settings.defaultTargetLanguage,
                             badgeColor = LisanoMint,
                             onClick = { langPickerMode = "target" },
@@ -947,6 +949,7 @@ private fun LisanoCard(
 
 @Composable
 private fun LanguageSwapTile(
+    caption: String,
     code: String,
     badgeColor: Color,
     onClick: () -> Unit,
@@ -961,13 +964,19 @@ private fun LanguageSwapTile(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 14.dp, horizontal = 8.dp),
+                .padding(vertical = 12.dp, horizontal = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            Text(
+                text = caption,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
             Box(
                 modifier = Modifier
-                    .size(42.dp)
+                    .size(40.dp)
                     .clip(CircleShape)
                     .background(badgeColor),
                 contentAlignment = Alignment.Center
