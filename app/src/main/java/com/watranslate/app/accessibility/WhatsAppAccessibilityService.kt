@@ -26,13 +26,13 @@ class WhatsAppAccessibilityService : AccessibilityService() {
     private lateinit var overlayManager: FloatingOverlayManager
 
     private var currentSettings = UserSettings()
-    private var currentChatTitle = ""
+    private var currentContextKey = ""
     private var activeSourceLang = "id"
     private var activePeerLang = "ar"
     private var lastOriginalDraft: String? = null
-    private var detectedChatsThisSession = HashSet<String>()
-    private var manualOverrideChats = HashSet<String>()
-    private var isInWhatsApp = false
+    private var detectedContextsThisSession = HashSet<String>()
+    private var manualOverrideContexts = HashSet<String>()
+    private var isInOwnApp = false
     private var uiCheckJob: Job? = null
     private var dropTranslateJob: Job? = null
     private var isTranslatingOutgoingNow = false
@@ -45,6 +45,8 @@ class WhatsAppAccessibilityService : AccessibilityService() {
     companion object {
         @Volatile
         private var activeInstance: WhatsAppAccessibilityService? = null
+
+        fun isServiceAlive(): Boolean = activeInstance != null
 
         fun disableServiceNow(): Boolean {
             val svc = activeInstance ?: return false
@@ -75,13 +77,12 @@ class WhatsAppAccessibilityService : AccessibilityService() {
 
         serviceScope.launch {
             app.preferencesRepository.settingsFlow.collectLatest { settings ->
-                val wasEnabled = currentSettings.isEnabled
                 currentSettings = settings
                 app.chatLanguageMemory.loadAll(settings.chatLanguageMap)
-                if (currentChatTitle !in manualOverrideChats) {
+                if (currentContextKey !in manualOverrideContexts) {
                     activeSourceLang = settings.nativeLanguage
                     activePeerLang = app.chatLanguageMemory.getLanguage(
-                        currentChatTitle,
+                        currentContextKey,
                         settings.defaultTargetLanguage
                     )
                 }
@@ -91,14 +92,12 @@ class WhatsAppAccessibilityService : AccessibilityService() {
                         activePeerLang = activePeerLang
                     )
                 }
-                if (!settings.isEnabled) {
+                if (!settings.isEnabled || !Settings.canDrawOverlays(this@WhatsAppAccessibilityService)) {
                     lastOriginalDraft = null
                     overlayManager.hide()
-                } else if (!wasEnabled) {
-                    if (isInWhatsApp || findWhatsAppRoot() != null) {
-                        isInWhatsApp = true
-                        scheduleLightweightCheck(delayMs = 50L)
-                    }
+                } else if (!isInOwnApp) {
+                    overlayManager.show()
+                    scheduleLightweightCheck(delayMs = 120L)
                 }
             }
         }
@@ -106,31 +105,25 @@ class WhatsAppAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val pkg = event?.packageName?.toString() ?: return
-        val isWaPackage = pkg == "com.whatsapp" || pkg == "com.whatsapp.w4b"
+        if (isSystemOrKeyboardPackage(pkg)) return
 
-        if (!isWaPackage) {
-            if (isSystemOrKeyboardPackage(pkg)) return
-            if (pkg == packageName) {
-                val cls = event.className?.toString().orEmpty()
-                if (cls.contains("MainActivity")) {
-                    isInWhatsApp = false
-                    overlayManager.hide()
-                }
-                return
-            }
-            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-                if (findWhatsAppRoot() == null) {
-                    isInWhatsApp = false
-                    overlayManager.hide()
-                }
+        if (pkg == packageName) {
+            val cls = event.className?.toString().orEmpty()
+            if (cls.contains("MainActivity")) {
+                isInOwnApp = true
+                overlayManager.hide()
             }
             return
         }
 
-        isInWhatsApp = true
+        isInOwnApp = false
         if (!currentSettings.isEnabled || !Settings.canDrawOverlays(this)) {
             overlayManager.hide()
             return
+        }
+
+        if (!overlayManager.isShowing()) {
+            overlayManager.show()
         }
 
         when (event.eventType) {
@@ -143,7 +136,7 @@ class WhatsAppAccessibilityService : AccessibilityService() {
             }
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
-                scheduleLightweightCheck(delayMs = 200L)
+                scheduleLightweightCheck(delayMs = 180L)
             }
         }
     }
@@ -174,15 +167,20 @@ class WhatsAppAccessibilityService : AccessibilityService() {
             lower.contains("swiftkey")
     }
 
-    private fun findWhatsAppRoot(): AccessibilityNodeInfo? {
+    private fun findActiveAppRoot(): AccessibilityNodeInfo? {
+        val active = rootInActiveWindow
+        val activePkg = active?.packageName?.toString().orEmpty()
+        if (active != null && activePkg.isNotBlank() && activePkg != packageName && !isSystemOrKeyboardPackage(activePkg)) {
+            return active
+        }
         try {
             val allWindows = windows
             if (!allWindows.isNullOrEmpty()) {
                 for (win in allWindows) {
                     if (win.type == AccessibilityWindowInfo.TYPE_APPLICATION) {
                         val root = win.root ?: continue
-                        val pkg = root.packageName?.toString()
-                        if (pkg == "com.whatsapp" || pkg == "com.whatsapp.w4b") {
+                        val pkg = root.packageName?.toString().orEmpty()
+                        if (pkg.isNotBlank() && pkg != packageName && !isSystemOrKeyboardPackage(pkg)) {
                             return root
                         }
                     }
@@ -190,49 +188,49 @@ class WhatsAppAccessibilityService : AccessibilityService() {
             }
         } catch (_: Exception) {
         }
-        val active = rootInActiveWindow
-        val activePkg = active?.packageName?.toString()
-        return if (activePkg == "com.whatsapp" || activePkg == "com.whatsapp.w4b") active else null
+        return null
     }
 
-    private fun scheduleLightweightCheck(delayMs: Long = 200L) {
+    private fun scheduleLightweightCheck(delayMs: Long = 180L) {
         uiCheckJob?.cancel()
         uiCheckJob = serviceScope.launch {
             delay(delayMs)
-            val root = findWhatsAppRoot() ?: return@launch
-            val screenWidth = resources.displayMetrics.widthPixels
-            val parsed = WhatsAppNodeParser.parseScreen(root, screenWidth)
-
-            if (!parsed.isInChatRoom) {
+            if (!currentSettings.isEnabled || !Settings.canDrawOverlays(this@WhatsAppAccessibilityService) || isInOwnApp) {
                 overlayManager.hide()
                 return@launch
             }
 
-            val chatChanged = parsed.chatTitle != currentChatTitle
-            if (chatChanged) {
-                currentChatTitle = parsed.chatTitle
+            overlayManager.show()
+
+            val root = findActiveAppRoot() ?: return@launch
+            val screenWidth = resources.displayMetrics.widthPixels
+            val parsed = WhatsAppNodeParser.parseScreen(root, screenWidth)
+
+            val contextChanged = parsed.contextKey != currentContextKey
+            if (contextChanged) {
+                currentContextKey = parsed.contextKey
                 lastOriginalDraft = null
                 dropTranslateJob?.cancel()
                 overlayManager.dismissTooltip()
                 activeSourceLang = currentSettings.nativeLanguage
                 activePeerLang = app.chatLanguageMemory.getLanguage(
-                    currentChatTitle,
+                    currentContextKey,
                     currentSettings.defaultTargetLanguage
                 )
             }
 
-            if (currentChatTitle.isNotBlank() &&
-                currentChatTitle !in manualOverrideChats &&
+            if (currentContextKey.isNotBlank() &&
+                currentContextKey !in manualOverrideContexts &&
                 parsed.visibleMessages.isNotEmpty()
             ) {
                 val instantScript = ScriptLanguageDetector.detectFromMessages(parsed.visibleMessages.takeLast(10))
                 if (instantScript != null && !instantScript.equals(activeSourceLang, ignoreCase = true)) {
                     if (!instantScript.equals(activePeerLang, ignoreCase = true)) {
-                        rememberPeerLang(currentChatTitle, instantScript)
+                        rememberPeerLang(currentContextKey, instantScript)
                     }
-                } else if (currentChatTitle !in detectedChatsThisSession) {
-                    detectedChatsThisSession.add(currentChatTitle)
-                    autoDetectChatLanguage(currentChatTitle, parsed.incomingMessages.takeLast(10))
+                } else if (currentContextKey !in detectedContextsThisSession) {
+                    detectedContextsThisSession.add(currentContextKey)
+                    autoDetectContextLanguage(currentContextKey, parsed.incomingMessages.takeLast(10))
                 }
             }
 
@@ -241,13 +239,11 @@ class WhatsAppAccessibilityService : AccessibilityService() {
                 lastOriginalDraft = null
             }
 
-            overlayManager.show()
-
             overlayManager.updateState {
                 it.copy(
                     isVisible = true,
                     isTyping = isTyping,
-                    chatTitle = currentChatTitle,
+                    chatTitle = currentContextKey,
                     nativeLang = activeSourceLang,
                     activePeerLang = activePeerLang,
                     canUndoOutgoing = lastOriginalDraft != null
@@ -256,15 +252,14 @@ class WhatsAppAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun autoDetectChatLanguage(chatTitle: String, lastIncoming: List<String>) {
-
-        val scriptLang = ScriptLanguageDetector.detectFromMessages(lastIncoming)
+    private fun autoDetectContextLanguage(contextKey: String, lastMessages: List<String>) {
+        val scriptLang = ScriptLanguageDetector.detectFromMessages(lastMessages)
         if (scriptLang != null && !scriptLang.equals(currentSettings.nativeLanguage, ignoreCase = true)) {
-            rememberPeerLang(chatTitle, scriptLang)
+            rememberPeerLang(contextKey, scriptLang)
             return
         }
 
-        val memorized = currentSettings.chatLanguageMap[chatTitle.trim().lowercase()]
+        val memorized = currentSettings.chatLanguageMap[contextKey.trim().lowercase()]
         if (!memorized.isNullOrBlank()) {
             activePeerLang = memorized
             return
@@ -273,7 +268,7 @@ class WhatsAppAccessibilityService : AccessibilityService() {
         if (currentSettings.geminiApiKey.isBlank()) return
         serviceScope.launch {
             val res = app.geminiEngine.detectLanguageBatch(
-                messages = lastIncoming,
+                messages = lastMessages,
                 apiKey = currentSettings.geminiApiKey,
                 model = currentSettings.geminiModel,
                 endpointUrl = currentSettings.aiEndpointUrl
@@ -282,15 +277,15 @@ class WhatsAppAccessibilityService : AccessibilityService() {
                 if (!detected.isNullOrBlank() &&
                     !detected.equals(currentSettings.nativeLanguage, ignoreCase = true)
                 ) {
-                    rememberPeerLang(chatTitle, detected)
+                    rememberPeerLang(contextKey, detected)
                 }
             }
         }
     }
 
-    private fun rememberPeerLang(chatTitle: String, langCode: String) {
+    private fun rememberPeerLang(contextKey: String, langCode: String) {
         activePeerLang = langCode
-        if (app.chatLanguageMemory.rememberLanguage(chatTitle, langCode)) {
+        if (app.chatLanguageMemory.rememberLanguage(contextKey, langCode)) {
             serviceScope.launch {
                 app.preferencesRepository.saveChatLanguageMap(app.chatLanguageMemory.snapshot())
             }
@@ -299,13 +294,12 @@ class WhatsAppAccessibilityService : AccessibilityService() {
     }
 
     private fun handleDropOnBubble(rawX: Int, rawY: Int) {
-        val root = findWhatsAppRoot() ?: return
+        val root = findActiveAppRoot() ?: return
         val screenWidth = resources.displayMetrics.widthPixels
         val hit = WhatsAppNodeParser.findMessageBubbleAt(root, rawX, rawY, screenWidth)
         if (hit == null) {
-
             if (rawX in (screenWidth / 6)..(screenWidth * 5 / 6)) {
-                overlayManager.showInlineTooltip("Lepas kapsul tepat di atas teks pesan WA", null)
+                overlayManager.showInlineTooltip("Lepas kapsul tepat di atas teks", null)
             }
             return
         }
@@ -327,7 +321,6 @@ class WhatsAppAccessibilityService : AccessibilityService() {
             result.fold(
                 onSuccess = { res ->
                     if (res.detectedLang.equals(nativeLang, ignoreCase = true)) {
-
                         val peerTarget = activePeerLang.ifBlank { currentSettings.defaultTargetLanguage }
                         val reverse = app.translationCoordinator.translateOutgoing(
                             text = hit.text,
@@ -343,9 +336,8 @@ class WhatsAppAccessibilityService : AccessibilityService() {
                             onFailure = { overlayManager.showInlineTooltip(res.translatedText, hit.bounds, nativeLang) }
                         )
                     } else {
-
-                        if (currentChatTitle !in manualOverrideChats) {
-                            rememberPeerLang(currentChatTitle, res.detectedLang)
+                        if (currentContextKey !in manualOverrideContexts) {
+                            rememberPeerLang(currentContextKey, res.detectedLang)
                         }
                         overlayManager.showInlineTooltip(res.translatedText, hit.bounds, nativeLang)
                     }
@@ -384,11 +376,11 @@ class WhatsAppAccessibilityService : AccessibilityService() {
 
     private fun handleManualLanguageChange(sourceLang: String, targetLang: String, isAuto: Boolean) {
         if (isAuto) {
-            manualOverrideChats.remove(currentChatTitle)
-            detectedChatsThisSession.remove(currentChatTitle)
+            manualOverrideContexts.remove(currentContextKey)
+            detectedContextsThisSession.remove(currentContextKey)
             activeSourceLang = currentSettings.nativeLanguage
             activePeerLang = app.chatLanguageMemory.getLanguage(
-                currentChatTitle,
+                currentContextKey,
                 currentSettings.defaultTargetLanguage
             )
             overlayManager.updateState {
@@ -399,13 +391,13 @@ class WhatsAppAccessibilityService : AccessibilityService() {
             }
             scheduleLightweightCheck(delayMs = 50L)
         } else {
-            if (currentChatTitle.isNotBlank()) {
-                manualOverrideChats.add(currentChatTitle)
+            if (currentContextKey.isNotBlank()) {
+                manualOverrideContexts.add(currentContextKey)
             }
             activeSourceLang = sourceLang
             activePeerLang = targetLang
-            if (currentChatTitle.isNotBlank() && !targetLang.equals(currentSettings.nativeLanguage, ignoreCase = true)) {
-                rememberPeerLang(currentChatTitle, targetLang)
+            if (currentContextKey.isNotBlank() && !targetLang.equals(currentSettings.nativeLanguage, ignoreCase = true)) {
+                rememberPeerLang(currentContextKey, targetLang)
             }
             overlayManager.updateState {
                 it.copy(
@@ -418,7 +410,7 @@ class WhatsAppAccessibilityService : AccessibilityService() {
 
     private fun handleTranslateOutgoing() {
         if (isTranslatingOutgoingNow) return
-        val root = findWhatsAppRoot() ?: return
+        val root = findActiveAppRoot() ?: return
         val inputNode = WhatsAppNodeParser.findInputNode(root)
         val draft = WhatsAppNodeParser.extractCleanInputText(inputNode)
 
@@ -446,7 +438,7 @@ class WhatsAppAccessibilityService : AccessibilityService() {
 
             isTranslatingOutgoingNow = false
             result.onSuccess { translated ->
-                val freshInput = WhatsAppNodeParser.findInputNode(findWhatsAppRoot())
+                val freshInput = WhatsAppNodeParser.findInputNode(findActiveAppRoot())
                 if (freshInput != null && setNodeText(freshInput, translated)) {
                     lastOriginalDraft = draft
                     overlayManager.updateState {
@@ -457,7 +449,7 @@ class WhatsAppAccessibilityService : AccessibilityService() {
                     }
                 } else {
                     overlayManager.updateState { it.copy(isTranslatingOutgoing = false) }
-                    overlayManager.showInlineTooltip("Ketuk kotak ketik WA lalu coba lagi", null)
+                    overlayManager.showInlineTooltip("Ketuk kotak ketik lalu coba lagi", null)
                 }
             }.onFailure { err ->
                 overlayManager.updateState { it.copy(isTranslatingOutgoing = false) }
@@ -468,7 +460,7 @@ class WhatsAppAccessibilityService : AccessibilityService() {
 
     private fun handleUndoOutgoing() {
         val original = lastOriginalDraft ?: return
-        val freshInput = WhatsAppNodeParser.findInputNode(findWhatsAppRoot())
+        val freshInput = WhatsAppNodeParser.findInputNode(findActiveAppRoot())
         if (freshInput != null && setNodeText(freshInput, original)) {
             lastOriginalDraft = null
             overlayManager.updateState { it.copy(canUndoOutgoing = false) }

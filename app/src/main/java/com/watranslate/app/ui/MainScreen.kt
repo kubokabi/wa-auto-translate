@@ -504,7 +504,7 @@ fun MainScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         GuideVisualCard(
-                            title = "Seret ke Bubble",
+                            title = "Seret ke Teks",
                             isDark = isDark,
                             modifier = Modifier.weight(1f)
                         ) {

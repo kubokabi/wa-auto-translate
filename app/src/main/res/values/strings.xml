@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Lisano</string>
-    <string name="accessibility_service_label">Lisano (Terjemahan Chat)</string>
-    <string name="accessibility_service_description">Membaca teks chat WhatsApp di layar untuk menerjemahkan pesan masuk dan membantu menerjemahkan ketikan balasan kamu. 100% privat, lokal di perangkat, dan tidak pernah mengirim pesan otomatis.</string>
+    <string name="accessibility_service_label">Lisano (Terjemahan Layar)</string>
+    <string name="accessibility_service_description">Membaca teks di layar untuk menerjemahkan pesan dan ketikan di WhatsApp serta aplikasi sosial media lainnya. 100% privat dan tidak pernah mengirim pesan otomatis.</string>
 </resources>

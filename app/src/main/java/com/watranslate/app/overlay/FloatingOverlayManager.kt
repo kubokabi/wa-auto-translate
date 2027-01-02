@@ -69,6 +69,8 @@ class FloatingOverlayManager(
 
     private var currentState = OverlayUiState()
 
+    fun isShowing(): Boolean = isCapsuleAttached && capsuleView?.visibility == View.VISIBLE
+
     fun show() {
         mainHandler.post {
             if (!Settings.canDrawOverlays(context)) return@post

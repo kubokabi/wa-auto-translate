@@ -15,9 +15,8 @@ data class BubbleHitResult(
     val isIncoming: Boolean
 )
 
-data class ParsedWhatsAppScreen(
-    val isInChatRoom: Boolean,
-    val chatTitle: String,
+data class ParsedAppScreen(
+    val contextKey: String,
     val parsedMessages: List<ParsedMessageNode>,
     val visibleMessages: List<String>,
     val incomingMessages: List<String>,
@@ -43,28 +42,50 @@ object WhatsAppNodeParser {
         "com.whatsapp.w4b:id/caption"
     )
 
-    fun parseScreen(root: AccessibilityNodeInfo?, screenWidthPx: Int = 1080): ParsedWhatsAppScreen {
+    private val knownInputPlaceholders = setOf(
+        "ketik pesan",
+        "pesan",
+        "message",
+        "message...",
+        "type a message",
+        "write a message",
+        "kirim pesan",
+        "kirim pesan...",
+        "tambahkan komentar",
+        "tambahkan komentar...",
+        "add a comment",
+        "add a comment...",
+        "tulis komentar",
+        "tulis komentar...",
+        "balas",
+        "reply",
+        "post your reply",
+        "tambah keterangan",
+        "add a caption",
+        "caption",
+        "search",
+        "cari",
+        "مراسلة",
+        "اكتب رسالة"
+    )
+
+    fun parseScreen(root: AccessibilityNodeInfo?, screenWidthPx: Int = 1080): ParsedAppScreen {
         if (root == null) {
-            return ParsedWhatsAppScreen(false, "", emptyList(), emptyList(), emptyList(), "")
+            return ParsedAppScreen("", emptyList(), emptyList(), emptyList(), "")
         }
 
+        val pkg = root.packageName?.toString().orEmpty()
         val inputNode = findInputNode(root)
         val chatTitle = findChatTitle(root)
-        val isInChatRoom = inputNode != null || chatTitle.isNotBlank()
-
-        if (!isInChatRoom) {
-            return ParsedWhatsAppScreen(false, "", emptyList(), emptyList(), emptyList(), "")
-        }
-
+        val contextKey = chatTitle.ifBlank { pkg.ifBlank { "active_app" } }
         val cleanInput = extractCleanInputText(inputNode)
 
-        val parsedNodes = extractVisibleMessages(root, chatTitle, cleanInput, screenWidthPx)
+        val parsedNodes = extractVisibleMessages(root, pkg, chatTitle, cleanInput, screenWidthPx)
         val allTexts = parsedNodes.map { it.text }
         val incomingTexts = parsedNodes.filter { it.isIncoming }.map { it.text }
 
-        return ParsedWhatsAppScreen(
-            isInChatRoom = true,
-            chatTitle = chatTitle.ifBlank { "Chat Aktif" },
+        return ParsedAppScreen(
+            contextKey = contextKey,
             parsedMessages = parsedNodes,
             visibleMessages = allTexts,
             incomingMessages = incomingTexts.ifEmpty { allTexts },
@@ -80,14 +101,14 @@ object WhatsAppNodeParser {
     ): BubbleHitResult? {
         val parsed = parseScreen(root, screenWidthPx)
         val validMessages = parsed.parsedMessages.filter { it.bounds.width() > 0 && it.bounds.height() > 0 }
-        if (!parsed.isInChatRoom || validMessages.isEmpty()) return null
+        if (validMessages.isEmpty()) return null
 
-        val pad = 40
-
-        val direct = validMessages.firstOrNull { node ->
+        val pad = 36
+        val directMatches = validMessages.filter { node ->
             val b = node.bounds
             rawX in (b.left - pad)..(b.right + pad) && rawY in (b.top - pad)..(b.bottom + pad)
         }
+        val direct = directMatches.minByOrNull { it.bounds.width().toLong() * it.bounds.height().toLong() }
         if (direct != null) {
             return BubbleHitResult(direct.text, Rect(direct.bounds), direct.isIncoming)
         }
@@ -114,19 +135,6 @@ object WhatsAppNodeParser {
         return null
     }
 
-    private val knownInputPlaceholders = setOf(
-        "ketik pesan",
-        "pesan",
-        "message",
-        "type a message",
-        "write a message",
-        "tambah keterangan",
-        "add a caption",
-        "caption",
-        "مراسلة",
-        "اكتب رسالة"
-    )
-
     fun extractCleanInputText(inputNode: AccessibilityNodeInfo?): String {
         if (inputNode == null) return ""
         if (inputNode.isShowingHintText) return ""
@@ -140,6 +148,10 @@ object WhatsAppNodeParser {
 
     fun findInputNode(root: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
         if (root == null) return null
+        val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        if (focused != null && focused.isEditable) {
+            return focused
+        }
         for (id in inputIds) {
             val found = root.findAccessibilityNodeInfosByViewId(id)
             if (!found.isNullOrEmpty()) {
@@ -150,7 +162,7 @@ object WhatsAppNodeParser {
     }
 
     private fun findFirstEditableNode(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-        if (node.isEditable && node.className?.toString()?.contains("EditText") == true) {
+        if (node.isEditable && node.isVisibleToUser) {
             return node
         }
         for (i in 0 until node.childCount) {
@@ -172,6 +184,7 @@ object WhatsAppNodeParser {
 
     private fun extractVisibleMessages(
         root: AccessibilityNodeInfo,
+        pkg: String,
         chatTitle: String,
         currentInput: String,
         screenWidthPx: Int
@@ -181,28 +194,29 @@ object WhatsAppNodeParser {
         val rect = Rect()
         val halfScreen = screenWidthPx / 2
 
-        for (id in messageTextIds) {
-            val nodes = root.findAccessibilityNodeInfosByViewId(id) ?: continue
-            for (node in nodes) {
-                val text = node.text?.toString()?.trim() ?: continue
-                if (text != chatTitle && text != currentInput && MessageFilter.isTranslatableMessage(text) && seen.add(text)) {
-                    node.getBoundsInScreen(rect)
-
-                    val centerX = (rect.left + rect.right) / 2
-                    val isIncoming = centerX <= halfScreen
-                    results.add(ParsedMessageNode(text = text, isIncoming = isIncoming, bounds = Rect(rect)))
+        if (pkg == "com.whatsapp" || pkg == "com.whatsapp.w4b") {
+            for (id in messageTextIds) {
+                val nodes = root.findAccessibilityNodeInfosByViewId(id) ?: continue
+                for (node in nodes) {
+                    val text = node.text?.toString()?.trim() ?: continue
+                    if (text != chatTitle && text != currentInput && MessageFilter.isTranslatableMessage(text) && seen.add(text)) {
+                        node.getBoundsInScreen(rect)
+                        val centerX = (rect.left + rect.right) / 2
+                        val isIncoming = centerX <= halfScreen
+                        results.add(ParsedMessageNode(text = text, isIncoming = isIncoming, bounds = Rect(rect)))
+                    }
                 }
             }
         }
 
         if (results.isEmpty()) {
-            collectFallbackTexts(root, chatTitle, currentInput, screenWidthPx, seen, results)
+            collectVisibleTextNodes(root, chatTitle, currentInput, screenWidthPx, seen, results)
         }
 
         return results
     }
 
-    private fun collectFallbackTexts(
+    private fun collectVisibleTextNodes(
         node: AccessibilityNodeInfo,
         chatTitle: String,
         currentInput: String,
@@ -210,7 +224,7 @@ object WhatsAppNodeParser {
         seen: MutableSet<String>,
         out: MutableList<ParsedMessageNode>
     ) {
-        if (!node.isEditable && node.className?.toString() == "android.widget.TextView") {
+        if (!node.isEditable && node.isVisibleToUser) {
             val text = node.text?.toString()?.trim()
             if (!text.isNullOrBlank() &&
                 text != chatTitle &&
@@ -220,13 +234,15 @@ object WhatsAppNodeParser {
             ) {
                 val rect = Rect()
                 node.getBoundsInScreen(rect)
-                val isIncoming = ((rect.left + rect.right) / 2) <= (screenWidthPx / 2)
-                out.add(ParsedMessageNode(text = text, isIncoming = isIncoming, bounds = Rect(rect)))
+                if (rect.width() > 0 && rect.height() > 0) {
+                    val isIncoming = ((rect.left + rect.right) / 2) <= (screenWidthPx / 2)
+                    out.add(ParsedMessageNode(text = text, isIncoming = isIncoming, bounds = Rect(rect)))
+                }
             }
         }
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-            collectFallbackTexts(child, chatTitle, currentInput, screenWidthPx, seen, out)
+            collectVisibleTextNodes(child, chatTitle, currentInput, screenWidthPx, seen, out)
         }
     }
 }
