@@ -122,6 +122,10 @@ class WhatsAppAccessibilityService : AccessibilityService() {
             return
         }
 
+        if (isInOwnApp && event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            if (rootInActiveWindow?.packageName?.toString() == packageName) return
+        }
+
         isInOwnApp = false
         if (!currentSettings.isEnabled || !Settings.canDrawOverlays(this)) {
             overlayManager.hide()
