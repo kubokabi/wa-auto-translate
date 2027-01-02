@@ -102,6 +102,26 @@ class PreferencesRepository(private val context: Context) {
         context.dataStore.edit { it[Keys.ALLOWED_APP_PACKAGES] = packages }
     }
 
+    suspend fun toggleAllowedAppPackage(
+        pkg: String,
+        allowed: Boolean,
+        allInstalledPackages: Set<String>
+    ) {
+        context.dataStore.edit { prefs ->
+            val allowAll = prefs[Keys.ALLOW_ALL_APPS] ?: true
+            if (allowAll && !allowed) {
+                val updated = allInstalledPackages.toMutableSet()
+                updated.remove(pkg)
+                prefs[Keys.ALLOW_ALL_APPS] = false
+                prefs[Keys.ALLOWED_APP_PACKAGES] = updated
+            } else {
+                val updated = (prefs[Keys.ALLOWED_APP_PACKAGES] ?: emptySet()).toMutableSet()
+                if (allowed) updated.add(pkg) else updated.remove(pkg)
+                prefs[Keys.ALLOWED_APP_PACKAGES] = updated
+            }
+        }
+    }
+
     suspend fun saveChatLanguageMap(map: Map<String, String>) {
         val json = JSONObject().apply {
             map.forEach { (k, v) -> put(k, v) }

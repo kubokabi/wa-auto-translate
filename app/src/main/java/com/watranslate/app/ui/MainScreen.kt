@@ -1309,11 +1309,12 @@ private fun AllowedAppsBottomSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var query by remember { mutableStateOf("") }
+    val initialSelected = remember { allowedPackages }
     val q = query.trim().lowercase()
-    val filteredApps = remember(installedApps, q, allowedPackages) {
+    val filteredApps = remember(installedApps, q, initialSelected) {
         installedApps
             .filter { q.isEmpty() || it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q) }
-            .sortedWith(compareByDescending<InstalledAppItem> { it.packageName in allowedPackages }.thenBy { it.label.lowercase() })
+            .sortedWith(compareByDescending<InstalledAppItem> { it.packageName in initialSelected }.thenBy { it.label.lowercase() })
     }
 
     ModalBottomSheet(

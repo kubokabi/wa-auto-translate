@@ -132,16 +132,11 @@ class MainActivity : ComponentActivity() {
                     },
                     onToggleAllowedApp = { pkg, allowed ->
                         scope.launch {
-                            if (settings.allowAllApps && !allowed) {
-                                val allExceptThis = installedApps.map { it.packageName }.toMutableSet()
-                                allExceptThis.remove(pkg)
-                                app.preferencesRepository.setAllowAllApps(false)
-                                app.preferencesRepository.setAllowedAppPackages(allExceptThis)
-                            } else {
-                                val updated = settings.allowedAppPackages.toMutableSet()
-                                if (allowed) updated.add(pkg) else updated.remove(pkg)
-                                app.preferencesRepository.setAllowedAppPackages(updated)
-                            }
+                            app.preferencesRepository.toggleAllowedAppPackage(
+                                pkg = pkg,
+                                allowed = allowed,
+                                allInstalledPackages = installedApps.map { it.packageName }.toSet()
+                            )
                         }
                     },
                     onToggleEnabled = { enabled ->
