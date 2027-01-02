@@ -158,16 +158,17 @@ object WhatsAppNodeParser {
                 return found.firstOrNull { it.isEditable } ?: found.first()
             }
         }
-        return findFirstEditableNode(root)
+        return findFirstEditableNode(root, intArrayOf(0))
     }
 
-    private fun findFirstEditableNode(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+    private fun findFirstEditableNode(node: AccessibilityNodeInfo, visited: IntArray): AccessibilityNodeInfo? {
+        if (visited[0]++ >= 180) return null
         if (node.isEditable && node.isVisibleToUser) {
             return node
         }
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-            val result = findFirstEditableNode(child)
+            val result = findFirstEditableNode(child, visited)
             if (result != null) return result
         }
         return null
@@ -210,7 +211,7 @@ object WhatsAppNodeParser {
         }
 
         if (results.isEmpty()) {
-            collectVisibleTextNodes(root, chatTitle, currentInput, screenWidthPx, seen, results)
+            collectVisibleTextNodes(root, chatTitle, currentInput, screenWidthPx, seen, results, intArrayOf(0))
         }
 
         return results
@@ -222,8 +223,10 @@ object WhatsAppNodeParser {
         currentInput: String,
         screenWidthPx: Int,
         seen: MutableSet<String>,
-        out: MutableList<ParsedMessageNode>
+        out: MutableList<ParsedMessageNode>,
+        visited: IntArray
     ) {
+        if (visited[0]++ >= 280 || out.size >= 40) return
         if (!node.isEditable && node.isVisibleToUser) {
             val text = node.text?.toString()?.trim()
             if (!text.isNullOrBlank() &&
@@ -241,8 +244,9 @@ object WhatsAppNodeParser {
             }
         }
         for (i in 0 until node.childCount) {
+            if (visited[0] >= 280 || out.size >= 40) return
             val child = node.getChild(i) ?: continue
-            collectVisibleTextNodes(child, chatTitle, currentInput, screenWidthPx, seen, out)
+            collectVisibleTextNodes(child, chatTitle, currentInput, screenWidthPx, seen, out, visited)
         }
     }
 }

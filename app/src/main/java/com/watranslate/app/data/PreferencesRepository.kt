@@ -98,10 +98,6 @@ class PreferencesRepository(private val context: Context) {
         context.dataStore.edit { it[Keys.ALLOW_ALL_APPS] = allowAll }
     }
 
-    suspend fun setAllowedAppPackages(packages: Set<String>) {
-        context.dataStore.edit { it[Keys.ALLOWED_APP_PACKAGES] = packages }
-    }
-
     suspend fun toggleAllowedAppPackage(
         pkg: String,
         allowed: Boolean,
