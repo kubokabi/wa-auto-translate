@@ -63,8 +63,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -108,14 +106,15 @@ fun MainScreen(
     availableUpdate: ReleaseInfo?,
     showUpdateDialog: Boolean,
     isCheckingUpdate: Boolean,
+    updateStatusText: String?,
     updateDownloadProgress: Int?,
     isTestingAi: Boolean,
     testSuccess: Boolean,
+    testErrorText: String?,
     isSavingAi: Boolean,
     saveSuccess: Boolean,
     installedApps: List<InstalledAppItem>,
     isLoadingApps: Boolean,
-    snackbarHostState: SnackbarHostState,
     onToggleAllowAllApps: (Boolean) -> Unit,
     onToggleAllowedApp: (packageName: String, allowed: Boolean) -> Unit,
     onToggleEnabled: (Boolean) -> Unit,
@@ -223,7 +222,6 @@ fun MainScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             Row(
                 modifier = Modifier
@@ -836,6 +834,14 @@ fun MainScreen(
                                 }
                             }
                         }
+                        if (testErrorText != null) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = testErrorText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
                     }
                 }
 
@@ -894,11 +900,27 @@ fun MainScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Icon(
-                            imageVector = Icons.Rounded.ChevronRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (isCheckingUpdate) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            } else if (updateStatusText != null) {
+                                Text(
+                                    text = updateStatusText,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (updateStatusText == "Terbaru") LisanoMint else MaterialTheme.colorScheme.error
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
             }

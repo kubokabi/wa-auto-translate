@@ -3,7 +3,6 @@ package com.watranslate.app
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -37,7 +36,6 @@ class MainActivity : ComponentActivity() {
         setContent {
             WaTranslateTheme {
                 val scope = rememberCoroutineScope()
-                val snackbarHostState = remember { SnackbarHostState() }
                 val settings by app.preferencesRepository.settingsFlow.collectAsState(initial = UserSettings())
                 val serviceAlive by WhatsAppAccessibilityService.serviceAliveFlow.collectAsState()
                 var hasOverlay by remember { mutableStateOf(PermissionUtils.hasOverlayPermission(this)) }
@@ -49,22 +47,18 @@ class MainActivity : ComponentActivity() {
                 var availableUpdate by remember { mutableStateOf<ReleaseInfo?>(null) }
                 var showUpdateDialog by remember { mutableStateOf(false) }
                 var isCheckingUpdate by remember { mutableStateOf(false) }
+                var updateStatusText by remember { mutableStateOf<String?>(null) }
+                var updateStatusResetJob by remember { mutableStateOf<Job?>(null) }
                 var updateDownloadProgress by remember { mutableStateOf<Int?>(null) }
                 var isTestingAi by remember { mutableStateOf(false) }
                 var testSuccess by remember { mutableStateOf(false) }
+                var testErrorText by remember { mutableStateOf<String?>(null) }
                 var isSavingAi by remember { mutableStateOf(false) }
                 var saveSuccess by remember { mutableStateOf(false) }
                 var testResetJob by remember { mutableStateOf<Job?>(null) }
                 var saveResetJob by remember { mutableStateOf<Job?>(null) }
                 var installedApps by remember { mutableStateOf<List<InstalledAppItem>>(emptyList()) }
                 var isLoadingApps by remember { mutableStateOf(false) }
-
-                fun showMessage(msg: String) {
-                    scope.launch {
-                        snackbarHostState.currentSnackbarData?.dismiss()
-                        snackbarHostState.showSnackbar(msg)
-                    }
-                }
 
                 val lifecycleOwner = LocalLifecycleOwner.current
                 DisposableEffect(lifecycleOwner) {
@@ -81,9 +75,10 @@ class MainActivity : ComponentActivity() {
                 }
 
                 fun runUpdateCheck(silent: Boolean) {
+                    updateStatusResetJob?.cancel()
                     scope.launch {
                         isCheckingUpdate = true
-                        if (!silent) showMessage("Mengecek update...")
+                        if (!silent) updateStatusText = null
                         val result = AppUpdater.checkForUpdate(BuildConfig.VERSION_NAME)
                         isCheckingUpdate = false
                         result.fold(
@@ -92,12 +87,20 @@ class MainActivity : ComponentActivity() {
                                 if (release != null && !silent) {
                                     showUpdateDialog = true
                                 } else if (!silent) {
-                                    showMessage("Sudah versi terbaru (v${BuildConfig.VERSION_NAME})")
+                                    updateStatusText = "Terbaru"
+                                    updateStatusResetJob = scope.launch {
+                                        delay(2500L)
+                                        updateStatusText = null
+                                    }
                                 }
                             },
-                            onFailure = { err ->
+                            onFailure = {
                                 if (!silent) {
-                                    showMessage("Gagal cek update: ${err.localizedMessage}")
+                                    updateStatusText = "Gagal cek"
+                                    updateStatusResetJob = scope.launch {
+                                        delay(2500L)
+                                        updateStatusText = null
+                                    }
                                 }
                             }
                         )
@@ -119,14 +122,15 @@ class MainActivity : ComponentActivity() {
                     availableUpdate = availableUpdate,
                     showUpdateDialog = showUpdateDialog,
                     isCheckingUpdate = isCheckingUpdate,
+                    updateStatusText = updateStatusText,
                     updateDownloadProgress = updateDownloadProgress,
                     isTestingAi = isTestingAi,
                     testSuccess = testSuccess,
+                    testErrorText = testErrorText,
                     isSavingAi = isSavingAi,
                     saveSuccess = saveSuccess,
                     installedApps = installedApps,
                     isLoadingApps = isLoadingApps,
-                    snackbarHostState = snackbarHostState,
                     onToggleAllowAllApps = { allowAll ->
                         scope.launch { app.preferencesRepository.setAllowAllApps(allowAll) }
                     },
@@ -146,15 +150,11 @@ class MainActivity : ComponentActivity() {
                                 WhatsAppAccessibilityService.disableServiceNow()
                                 delay(350L)
                                 hasAccessibilitySetting = PermissionUtils.isAccessibilityServiceEnabled(this@MainActivity)
-                                showMessage("Lisano & Aksesibilitas mati (aman untuk m-banking)")
                             } else {
                                 hasAccessibilitySetting = PermissionUtils.isAccessibilityServiceEnabled(this@MainActivity)
                                 val alive = hasAccessibilitySetting && WhatsAppAccessibilityService.isServiceAlive()
                                 if (!alive) {
-                                    showMessage("Aktifkan Aksesibilitas Lisano")
                                     PermissionUtils.openAccessibilitySettings(this@MainActivity)
-                                } else {
-                                    showMessage("Layanan Lisano aktif")
                                 }
                             }
                         }
@@ -171,7 +171,6 @@ class MainActivity : ComponentActivity() {
                     onDismissUpdateDialog = { showUpdateDialog = false },
                     onInstallUpdate = { release ->
                         if (!AppUpdater.canInstallPackages(this)) {
-                            showMessage("Izinkan install dari sumber ini, lalu tap Update lagi")
                             AppUpdater.openInstallUnknownAppsSettings(this)
                             return@MainScreen
                         }
@@ -187,8 +186,12 @@ class MainActivity : ComponentActivity() {
                                 onSuccess = { apkFile ->
                                     AppUpdater.launchApkInstaller(this@MainActivity, apkFile)
                                 },
-                                onFailure = { err ->
-                                    showMessage("Gagal unduh update: ${err.localizedMessage}")
+                                onFailure = {
+                                    updateStatusText = "Gagal unduh"
+                                    updateStatusResetJob = scope.launch {
+                                        delay(2500L)
+                                        updateStatusText = null
+                                    }
                                 }
                             )
                         }
@@ -203,15 +206,13 @@ class MainActivity : ComponentActivity() {
                         scope.launch { app.preferencesRepository.setDefaultTargetLanguage(code) }
                     },
                     onSelectTranslationStyle = { style ->
-                        scope.launch {
-                            app.preferencesRepository.setTranslationStyle(style)
-                            showMessage(if (style == "polite") "Gaya: Native Sopan" else "Gaya: Native Faktual")
-                        }
+                        scope.launch { app.preferencesRepository.setTranslationStyle(style) }
                     },
                     onAiDraftChanged = {
                         testResetJob?.cancel()
                         saveResetJob?.cancel()
                         testSuccess = false
+                        testErrorText = null
                         saveSuccess = false
                     },
                     onSaveAiConfig = { url, model, key ->
@@ -222,10 +223,9 @@ class MainActivity : ComponentActivity() {
                             app.preferencesRepository.setAiEndpointUrl(url)
                             app.preferencesRepository.setGeminiModel(model)
                             app.preferencesRepository.setGeminiApiKey(key)
-                            delay(300L)
+                            delay(280L)
                             isSavingAi = false
                             saveSuccess = true
-                            showMessage("Pengaturan AI tersimpan")
                             saveResetJob = scope.launch {
                                 delay(2000L)
                                 saveSuccess = false
@@ -237,6 +237,7 @@ class MainActivity : ComponentActivity() {
                         scope.launch {
                             isTestingAi = true
                             testSuccess = false
+                            testErrorText = null
                             val res = app.geminiEngine.testConnection(key, model, url)
                             isTestingAi = false
                             res.fold(
@@ -249,7 +250,11 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onFailure = {
                                     testSuccess = false
-                                    showMessage("Gagal: ${it.localizedMessage}")
+                                    testErrorText = it.localizedMessage ?: "Koneksi gagal"
+                                    testResetJob = scope.launch {
+                                        delay(3000L)
+                                        testErrorText = null
+                                    }
                                 }
                             )
                         }
