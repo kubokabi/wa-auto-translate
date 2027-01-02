@@ -21,6 +21,8 @@ import com.watranslate.app.ui.MainScreen
 import com.watranslate.app.ui.theme.WaTranslateTheme
 import com.watranslate.app.update.AppUpdater
 import com.watranslate.app.update.ReleaseInfo
+import com.watranslate.app.util.InstalledAppItem
+import com.watranslate.app.util.InstalledAppsProvider
 import com.watranslate.app.util.PermissionUtils
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -55,6 +57,8 @@ class MainActivity : ComponentActivity() {
                 var saveSuccess by remember { mutableStateOf(false) }
                 var testResetJob by remember { mutableStateOf<Job?>(null) }
                 var saveResetJob by remember { mutableStateOf<Job?>(null) }
+                var installedApps by remember { mutableStateOf<List<InstalledAppItem>>(emptyList()) }
+                var isLoadingApps by remember { mutableStateOf(false) }
 
                 fun showMessage(msg: String) {
                     scope.launch {
@@ -104,6 +108,9 @@ class MainActivity : ComponentActivity() {
 
                 LaunchedEffect(Unit) {
                     runUpdateCheck(silent = true)
+                    isLoadingApps = true
+                    installedApps = InstalledAppsProvider.loadLaunchableApps(this@MainActivity)
+                    isLoadingApps = false
                 }
 
                 MainScreen(
@@ -119,7 +126,26 @@ class MainActivity : ComponentActivity() {
                     testSuccess = testSuccess,
                     isSavingAi = isSavingAi,
                     saveSuccess = saveSuccess,
+                    installedApps = installedApps,
+                    isLoadingApps = isLoadingApps,
                     snackbarHostState = snackbarHostState,
+                    onToggleAllowAllApps = { allowAll ->
+                        scope.launch { app.preferencesRepository.setAllowAllApps(allowAll) }
+                    },
+                    onToggleAllowedApp = { pkg, allowed ->
+                        scope.launch {
+                            if (settings.allowAllApps && !allowed) {
+                                val allExceptThis = installedApps.map { it.packageName }.toMutableSet()
+                                allExceptThis.remove(pkg)
+                                app.preferencesRepository.setAllowAllApps(false)
+                                app.preferencesRepository.setAllowedAppPackages(allExceptThis)
+                            } else {
+                                val updated = settings.allowedAppPackages.toMutableSet()
+                                if (allowed) updated.add(pkg) else updated.remove(pkg)
+                                app.preferencesRepository.setAllowedAppPackages(updated)
+                            }
+                        }
+                    },
                     onToggleEnabled = { enabled ->
                         scope.launch {
                             app.preferencesRepository.setEnabled(enabled)

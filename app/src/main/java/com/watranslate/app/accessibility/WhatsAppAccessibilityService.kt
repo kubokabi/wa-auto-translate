@@ -117,7 +117,7 @@ class WhatsAppAccessibilityService : AccessibilityService() {
         }
 
         isInOwnApp = false
-        if (!currentSettings.isEnabled || !Settings.canDrawOverlays(this)) {
+        if (!currentSettings.isEnabled || !Settings.canDrawOverlays(this) || !isPackageAllowed(pkg)) {
             overlayManager.hide()
             return
         }
@@ -167,10 +167,15 @@ class WhatsAppAccessibilityService : AccessibilityService() {
             lower.contains("swiftkey")
     }
 
+    private fun isPackageAllowed(pkg: String): Boolean {
+        if (pkg.isBlank() || pkg == packageName) return false
+        return currentSettings.allowAllApps || pkg in currentSettings.allowedAppPackages
+    }
+
     private fun findActiveAppRoot(): AccessibilityNodeInfo? {
         val active = rootInActiveWindow
         val activePkg = active?.packageName?.toString().orEmpty()
-        if (active != null && activePkg.isNotBlank() && activePkg != packageName && !isSystemOrKeyboardPackage(activePkg)) {
+        if (active != null && isPackageAllowed(activePkg) && !isSystemOrKeyboardPackage(activePkg)) {
             return active
         }
         try {
@@ -180,7 +185,7 @@ class WhatsAppAccessibilityService : AccessibilityService() {
                     if (win.type == AccessibilityWindowInfo.TYPE_APPLICATION) {
                         val root = win.root ?: continue
                         val pkg = root.packageName?.toString().orEmpty()
-                        if (pkg.isNotBlank() && pkg != packageName && !isSystemOrKeyboardPackage(pkg)) {
+                        if (isPackageAllowed(pkg) && !isSystemOrKeyboardPackage(pkg)) {
                             return root
                         }
                     }
@@ -200,9 +205,15 @@ class WhatsAppAccessibilityService : AccessibilityService() {
                 return@launch
             }
 
-            overlayManager.show()
+            val root = findActiveAppRoot()
+            if (root == null) {
+                if (!currentSettings.allowAllApps) {
+                    overlayManager.hide()
+                }
+                return@launch
+            }
 
-            val root = findActiveAppRoot() ?: return@launch
+            overlayManager.show()
             val screenWidth = resources.displayMetrics.widthPixels
             val parsed = WhatsAppNodeParser.parseScreen(root, screenWidth)
 

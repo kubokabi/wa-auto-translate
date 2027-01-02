@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -93,6 +96,7 @@ import com.watranslate.app.translation.SupportedLanguages
 import com.watranslate.app.ui.theme.LisanoIndigo
 import com.watranslate.app.ui.theme.LisanoMint
 import com.watranslate.app.update.ReleaseInfo
+import com.watranslate.app.util.InstalledAppItem
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -109,7 +113,11 @@ fun MainScreen(
     testSuccess: Boolean,
     isSavingAi: Boolean,
     saveSuccess: Boolean,
+    installedApps: List<InstalledAppItem>,
+    isLoadingApps: Boolean,
     snackbarHostState: SnackbarHostState,
+    onToggleAllowAllApps: (Boolean) -> Unit,
+    onToggleAllowedApp: (packageName: String, allowed: Boolean) -> Unit,
     onToggleEnabled: (Boolean) -> Unit,
     onSwapLanguages: () -> Unit,
     onCheckUpdate: () -> Unit,
@@ -131,7 +139,20 @@ fun MainScreen(
     var apiKeyDraft by remember(settings.geminiApiKey) { mutableStateOf(settings.geminiApiKey) }
     var showApiKey by remember { mutableStateOf(false) }
     var langPickerMode by remember { mutableStateOf<String?>(null) }
+    var showAllowedAppsSheet by remember { mutableStateOf(false) }
     val isDark = isSystemInDarkTheme()
+
+    if (showAllowedAppsSheet) {
+        AllowedAppsBottomSheet(
+            allowAllApps = settings.allowAllApps,
+            allowedPackages = settings.allowedAppPackages,
+            installedApps = installedApps,
+            isLoading = isLoadingApps,
+            onToggleAllowAll = onToggleAllowAllApps,
+            onToggleApp = onToggleAllowedApp,
+            onDismiss = { showAllowedAppsSheet = false }
+        )
+    }
 
     if (langPickerMode != null) {
         val isNative = langPickerMode == "native"
@@ -450,6 +471,57 @@ fun MainScreen(
                         onClick = onOpenAccessibilitySettings,
                         modifier = Modifier.weight(1f)
                     )
+                }
+
+                LisanoCard(isDark = isDark) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showAllowedAppsSheet = true }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Apps,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = "Aplikasi Diizinkan",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (settings.allowAllApps) {
+                                        "Semua aplikasi (${installedApps.size})"
+                                    } else {
+                                        "${settings.allowedAppPackages.size} aplikasi dipilih"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
 
                 if (!hasAccessibilityPermission) {
@@ -1220,6 +1292,157 @@ private fun LanguageSheetRow(
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(18.dp)
             )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AllowedAppsBottomSheet(
+    allowAllApps: Boolean,
+    allowedPackages: Set<String>,
+    installedApps: List<InstalledAppItem>,
+    isLoading: Boolean,
+    onToggleAllowAll: (Boolean) -> Unit,
+    onToggleApp: (String, Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var query by remember { mutableStateOf("") }
+    val q = query.trim().lowercase()
+    val filteredApps = remember(installedApps, q, allowedPackages) {
+        installedApps
+            .filter { q.isEmpty() || it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q) }
+            .sortedWith(compareByDescending<InstalledAppItem> { it.packageName in allowedPackages }.thenBy { it.label.lowercase() })
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.background,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Aplikasi Diizinkan",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (allowAllApps) "Aktif di semua aplikasi" else "Hanya aplikasi yang dicentang",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = allowAllApps,
+                    onCheckedChange = onToggleAllowAll,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary
+                    )
+                )
+            }
+
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("Cari aplikasi di HP...") },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            if (isLoading) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(260.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(strokeWidth = 2.dp)
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(360.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    items(filteredApps, key = { it.packageName }) { appItem ->
+                        val isAllowed = allowAllApps || appItem.packageName in allowedPackages
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onToggleApp(appItem.packageName, !isAllowed) }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                if (appItem.icon != null) {
+                                    Image(
+                                        bitmap = appItem.icon,
+                                        contentDescription = appItem.label,
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Apps,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Text(
+                                    text = appItem.label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (isAllowed) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Switch(
+                                checked = isAllowed,
+                                onCheckedChange = { checked -> onToggleApp(appItem.packageName, checked) },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = MaterialTheme.colorScheme.primary
+                                )
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

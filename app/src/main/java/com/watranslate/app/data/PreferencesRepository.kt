@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.watranslate.app.translation.GeminiTranslationEngine
 import kotlinx.coroutines.flow.Flow
@@ -22,7 +23,9 @@ data class UserSettings(
     val geminiModel: String = GeminiTranslationEngine.DEFAULT_MODEL,
     val aiEndpointUrl: String = GeminiTranslationEngine.DEFAULT_ENDPOINT_URL,
     val translationStyle: String = "factual",
-    val chatLanguageMap: Map<String, String> = emptyMap()
+    val chatLanguageMap: Map<String, String> = emptyMap(),
+    val allowAllApps: Boolean = true,
+    val allowedAppPackages: Set<String> = emptySet()
 )
 
 class PreferencesRepository(private val context: Context) {
@@ -36,6 +39,8 @@ class PreferencesRepository(private val context: Context) {
         val AI_ENDPOINT_URL = stringPreferencesKey("ai_endpoint_url")
         val TRANSLATION_STYLE = stringPreferencesKey("translation_style")
         val CHAT_LANG_MAP_JSON = stringPreferencesKey("chat_lang_map_json")
+        val ALLOW_ALL_APPS = booleanPreferencesKey("allow_all_apps")
+        val ALLOWED_APP_PACKAGES = stringSetPreferencesKey("allowed_app_packages")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dataStore.data.map { prefs ->
@@ -49,7 +54,9 @@ class PreferencesRepository(private val context: Context) {
             aiEndpointUrl = prefs[Keys.AI_ENDPOINT_URL]?.ifBlank { GeminiTranslationEngine.DEFAULT_ENDPOINT_URL }
                 ?: GeminiTranslationEngine.DEFAULT_ENDPOINT_URL,
             translationStyle = prefs[Keys.TRANSLATION_STYLE]?.ifBlank { "factual" } ?: "factual",
-            chatLanguageMap = decodeMap(prefs[Keys.CHAT_LANG_MAP_JSON])
+            chatLanguageMap = decodeMap(prefs[Keys.CHAT_LANG_MAP_JSON]),
+            allowAllApps = prefs[Keys.ALLOW_ALL_APPS] ?: true,
+            allowedAppPackages = prefs[Keys.ALLOWED_APP_PACKAGES] ?: emptySet()
         )
     }
 
@@ -85,6 +92,14 @@ class PreferencesRepository(private val context: Context) {
         context.dataStore.edit {
             it[Keys.TRANSLATION_STYLE] = if (style == "polite") "polite" else "factual"
         }
+    }
+
+    suspend fun setAllowAllApps(allowAll: Boolean) {
+        context.dataStore.edit { it[Keys.ALLOW_ALL_APPS] = allowAll }
+    }
+
+    suspend fun setAllowedAppPackages(packages: Set<String>) {
+        context.dataStore.edit { it[Keys.ALLOWED_APP_PACKAGES] = packages }
     }
 
     suspend fun saveChatLanguageMap(map: Map<String, String>) {
