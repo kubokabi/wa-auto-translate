@@ -99,12 +99,36 @@ object WhatsAppNodeParser {
         rawY: Int,
         screenWidthPx: Int = 1080
     ): BubbleHitResult? {
-        val parsed = parseScreen(root, screenWidthPx)
-        val validMessages = parsed.parsedMessages.filter { it.bounds.width() > 0 && it.bounds.height() > 0 }
-        if (validMessages.isEmpty()) return null
+        if (root == null) return null
+
+        val pkg = root.packageName?.toString().orEmpty()
+        val chatTitle = findChatTitle(root)
+        val currentInput = extractCleanInputText(findInputNode(root))
+
+        val candidates = if (pkg == "com.whatsapp" || pkg == "com.whatsapp.w4b") {
+            extractVisibleMessages(root, pkg, chatTitle, currentInput, screenWidthPx)
+                .filter { it.bounds.width() > 0 && it.bounds.height() > 0 }
+        } else {
+            val hits = mutableListOf<ParsedMessageNode>()
+            val seen = HashSet<String>()
+            collectNodesNearPoint(
+                node = root,
+                rawX = rawX,
+                rawY = rawY,
+                chatTitle = chatTitle,
+                currentInput = currentInput,
+                screenWidthPx = screenWidthPx,
+                seen = seen,
+                out = hits,
+                visited = intArrayOf(0)
+            )
+            hits
+        }
+
+        if (candidates.isEmpty()) return null
 
         val pad = 36
-        val directMatches = validMessages.filter { node ->
+        val directMatches = candidates.filter { node ->
             val b = node.bounds
             rawX in (b.left - pad)..(b.right + pad) && rawY in (b.top - pad)..(b.bottom + pad)
         }
@@ -125,7 +149,7 @@ object WhatsAppNodeParser {
             else -> x - r.right
         }
 
-        val nearest = validMessages.minWithOrNull(
+        val nearest = candidates.minWithOrNull(
             compareBy<ParsedMessageNode> { verticalDist(rawY, it.bounds) }
                 .thenBy { horizontalDist(rawX, it.bounds) }
         )
@@ -162,7 +186,7 @@ object WhatsAppNodeParser {
     }
 
     private fun findFirstEditableNode(node: AccessibilityNodeInfo, visited: IntArray): AccessibilityNodeInfo? {
-        if (visited[0]++ >= 180) return null
+        if (visited[0]++ >= 220) return null
         if (node.isEditable && node.isVisibleToUser) {
             return node
         }
@@ -181,6 +205,14 @@ object WhatsAppNodeParser {
             if (!text.isNullOrBlank()) return text
         }
         return ""
+    }
+
+    private fun extractNodeReadableText(node: AccessibilityNodeInfo): String? {
+        val text = node.text?.toString()?.trim()
+        if (!text.isNullOrBlank()) return text
+        val desc = node.contentDescription?.toString()?.trim()
+        if (!desc.isNullOrBlank()) return desc
+        return null
     }
 
     private fun extractVisibleMessages(
@@ -226,9 +258,9 @@ object WhatsAppNodeParser {
         out: MutableList<ParsedMessageNode>,
         visited: IntArray
     ) {
-        if (visited[0]++ >= 280 || out.size >= 40) return
+        if (visited[0]++ >= 600 || out.size >= 40) return
         if (!node.isEditable && node.isVisibleToUser) {
-            val text = node.text?.toString()?.trim()
+            val text = extractNodeReadableText(node)
             if (!text.isNullOrBlank() &&
                 text != chatTitle &&
                 text != currentInput &&
@@ -244,9 +276,49 @@ object WhatsAppNodeParser {
             }
         }
         for (i in 0 until node.childCount) {
-            if (visited[0] >= 280 || out.size >= 40) return
+            if (visited[0] >= 600 || out.size >= 40) return
             val child = node.getChild(i) ?: continue
             collectVisibleTextNodes(child, chatTitle, currentInput, screenWidthPx, seen, out, visited)
+        }
+    }
+
+    private fun collectNodesNearPoint(
+        node: AccessibilityNodeInfo,
+        rawX: Int,
+        rawY: Int,
+        chatTitle: String,
+        currentInput: String,
+        screenWidthPx: Int,
+        seen: MutableSet<String>,
+        out: MutableList<ParsedMessageNode>,
+        visited: IntArray
+    ) {
+        if (visited[0]++ >= 1500) return
+        val rect = Rect()
+        node.getBoundsInScreen(rect)
+        val hasValidBounds = rect.width() > 0 && rect.height() > 0
+
+        if (hasValidBounds && (rawY < rect.top - 96 || rawY > rect.bottom + 96)) {
+            return
+        }
+
+        if (!node.isEditable && node.isVisibleToUser && hasValidBounds) {
+            val text = extractNodeReadableText(node)
+            if (!text.isNullOrBlank() &&
+                text != chatTitle &&
+                text != currentInput &&
+                MessageFilter.isTranslatableMessage(text) &&
+                seen.add(text)
+            ) {
+                val isIncoming = ((rect.left + rect.right) / 2) <= (screenWidthPx / 2)
+                out.add(ParsedMessageNode(text = text, isIncoming = isIncoming, bounds = Rect(rect)))
+            }
+        }
+
+        for (i in 0 until node.childCount) {
+            if (visited[0] >= 1500) return
+            val child = node.getChild(i) ?: continue
+            collectNodesNearPoint(child, rawX, rawY, chatTitle, currentInput, screenWidthPx, seen, out, visited)
         }
     }
 }
