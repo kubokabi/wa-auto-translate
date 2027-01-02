@@ -3,6 +3,8 @@ name: Build & Release Android APK
 on:
   push:
     branches: [ main ]
+    paths-ignore:
+      - '**.md'
   workflow_dispatch:
 
 permissions:
@@ -45,23 +47,23 @@ jobs:
       - name: Prepare versioned APK filename
         run: |
           VERSION="1.0.${{ github.run_number }}"
-          cp app/build/outputs/apk/release/app-release.apk "atrans-v${VERSION}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "lisano-v${VERSION}.apk"
           echo "APP_VERSION=$VERSION" >> "$GITHUB_ENV"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: atrans-v${{ env.APP_VERSION }}-apk
-          path: atrans-v${{ env.APP_VERSION }}.apk
+          name: lisano-v${{ env.APP_VERSION }}-apk
+          path: lisano-v${{ env.APP_VERSION }}.apk
           retention-days: 30
 
       - name: Publish GitHub Release (for In-App Auto-Update)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.APP_VERSION }}
-          name: ATrans v${{ env.APP_VERSION }}
+          name: Lisano v${{ env.APP_VERSION }}
           body: |
-            Build otomatis ATrans v${{ env.APP_VERSION }}.
+            Build otomatis Lisano v${{ env.APP_VERSION }}.
             Dapat langsung di-update dari dalam aplikasi tanpa uninstall.
-          files: atrans-v${{ env.APP_VERSION }}.apk
+          files: lisano-v${{ env.APP_VERSION }}.apk
           make_latest: true

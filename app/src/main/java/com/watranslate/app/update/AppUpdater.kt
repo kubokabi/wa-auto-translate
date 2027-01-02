@@ -90,7 +90,7 @@ object AppUpdater {
                 }
 
                 val cleanVersion = tagName.removePrefix("v").removePrefix("V")
-                val apkUrl = "https://github.com/$owner/$repo/releases/download/$tagName/atrans-v$cleanVersion.apk"
+                val apkUrl = "https://github.com/$owner/$repo/releases/download/$tagName/lisano-v$cleanVersion.apk"
 
                 Result.success(
                     ReleaseInfo(
@@ -113,7 +113,7 @@ object AppUpdater {
     ): Result<File> = withContext(Dispatchers.IO) {
         try {
             val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-            val outFile = File(updatesDir, "atrans-update.apk")
+            val outFile = File(updatesDir, "lisano-update.apk")
             if (outFile.exists()) outFile.delete()
 
             val request = Request.Builder()
